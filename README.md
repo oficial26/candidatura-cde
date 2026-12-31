@@ -47,28 +47,6 @@ created_at    (timestamptz)
 
 ---
 
-## 🔐 Credenciais Administrativas de Acesso
-
-> ⚠️ *Nota de RP*: Estas credenciais são propositalmente definidas no código para a simulação do universo fictício do Brookasil RP.
-
-| Tribunal | Login | Senha | Função / Jurisdição |
-| :--- | :--- | :--- | :--- |
-| **TSE Nacional** | `TSE_Brookasil@2026` | `ARTHUR@1971` | Nacional Pleno (Todos os Estados e Cidades) |
-| **TRE Brookhaven** | `TRE_Brookhaven@2026` | `TRE@BROOKHAVEN` | Estadual (Brookhaven) |
-| **TRE Florêmix** | `TRE_Florêmix@2026` | `TRE@FLORÊMIX` | Estadual (Florêmix) |
-| **TRE Fortemega** | `TRE_Fortemega@2026` | `TRE@FORTEMEGA` | Estadual (Fortemega) |
-| **TRE Novacore** | `TRE_Novacore@2026` | `TRE@NOVACORE` | Estadual (Novacore) |
-| **TRE Cidade Eleitoral** | `TRE_CidadeEleitoral@2026` | `TRE.cidadeeleitoral` | Municipal (Brookhaven - Cidade Eleitoral) |
-| **TRE Braviland** | `TRE_Braviland@2026` | `TRE.braviland` | Municipal (Brookhaven - Braviland) |
-| **TRE Florápolis** | `TRE_Florápolis@2026` | `TRE.florapolis` | Municipal (Florêmix - Florápolis) |
-| **TRE Riomarina** | `TRE_Riomarina@2026` | `TRE.riomarina` | Municipal (Florêmix - Riomarina) |
-| **TRE Porto Rubi** | `TRE_PortoRubi@2026` | `TRE.portorubi` | Municipal (Fortemega - Porto Rubi) |
-| **TRE Fortelume** | `TRE_Fortelume@2026` | `TRE.fortelume` | Municipal (Fortemega - Fortelume) |
-| **TRE Nápolis** | `TRE_Nápolis@2026` | `TRE.napolis` | Municipal (Novacore - Nápolis) |
-| **TRE Catarinía** | `TRE_Catarinía@2026` | `TRE.catarinia` | Municipal (Novacore - Catarinía) |
-
----
-
 ## ⚖️ Regras Eleitorais de Brookasil
 1. **Unicidade de Eleição**: Apenas UMA eleição pode estar aberta por vez (Federal OU Municipal).
 2. **Número de Urna Obrigatório**:
