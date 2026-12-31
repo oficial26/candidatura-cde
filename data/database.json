@@ -5,382 +5,456 @@
       "active": true,
       "color": "#0D9488",
       "group": "Direita",
-      "id": 3,
+      "id": "3",
       "name": "Republicanos",
-      "number": 10
+      "number": 10,
+      "status": "ativo",
+      "updatedAt": "2026-12-31T06:09:59.822Z",
+      "leader": null,
+      "foundation": null,
+      "motto": null,
+      "website": null,
+      "logo": null
     },
     {
       "acronym": "PP",
       "active": true,
       "color": "#0284C7",
       "group": "Direita",
-      "id": 2,
+      "id": "2",
       "name": "Partido Progressista",
-      "number": 11
+      "number": 11,
+      "status": "ativo"
     },
     {
       "acronym": "PDT",
       "active": true,
       "color": "#C2410C",
       "group": "Esquerda",
-      "id": 33,
+      "id": "33",
       "name": "Partido Democrático Trabalhista",
-      "number": 12
+      "number": 12,
+      "status": "ativo"
     },
     {
       "acronym": "PT",
       "active": true,
       "color": "#DC2626",
       "group": "Esquerda",
-      "id": 29,
+      "id": "29",
       "name": "Partido dos Trabalhadores",
-      "number": 13
+      "number": 13,
+      "status": "ativo"
     },
     {
       "acronym": "MDB",
       "active": true,
       "color": "#059669",
       "group": "Centro",
-      "id": 19,
+      "id": "19",
       "name": "Movimento Democrático Brookasileiro",
-      "number": 15
+      "number": 15,
+      "status": "ativo"
     },
     {
       "acronym": "PSTU",
       "active": true,
       "color": "#DC2626",
       "group": "Esquerda",
-      "id": 37,
+      "id": "37",
       "name": "Partido Socialista dos Trabalhadores Unificado",
-      "number": 16
+      "number": 16,
+      "status": "ativo"
     },
     {
       "acronym": "PLN",
       "active": true,
       "color": "#065F46",
       "group": "Direita",
-      "id": 14,
+      "id": "14",
       "name": "Partido da Liberdade Nacional",
-      "number": 17
+      "number": 17,
+      "status": "ativo"
     },
     {
       "acronym": "REDE",
       "active": true,
       "color": "#059669",
       "group": "Esquerda",
-      "id": 32,
-      "name": "REDE",
-      "number": 18
+      "id": "32",
+      "name": "Rede Sustentabilidade",
+      "number": 18,
+      "status": "ativo"
     },
     {
       "acronym": "PODEMOS",
       "active": true,
       "color": "#0284C7",
       "group": "Centro",
-      "id": 22,
+      "id": "22",
       "name": "Podemos",
-      "number": 20
+      "number": 20,
+      "status": "ativo"
     },
     {
       "acronym": "PCB",
       "active": true,
       "color": "#991B1B",
       "group": "Esquerda",
-      "id": 36,
+      "id": "36",
       "name": "Partido Comunista Brookasileiro",
-      "number": 21
+      "number": 21,
+      "status": "ativo"
     },
     {
       "acronym": "PL",
       "active": true,
       "color": "#1E3A8A",
       "group": "Direita",
-      "id": 1,
+      "id": "1",
       "name": "Partido Liberal",
-      "number": 22
+      "number": 22,
+      "status": "ativo"
     },
     {
       "acronym": "CIDADANIA",
       "active": true,
       "color": "#E11D48",
       "group": "Centro",
-      "id": 24,
+      "id": "24",
       "name": "Cidadania",
-      "number": 23
+      "number": 23,
+      "status": "ativo"
     },
     {
       "acronym": "PULN",
       "active": true,
       "color": "#164E63",
       "group": "Direita",
-      "id": 18,
+      "id": "18",
       "name": "Partido da Unidade e Liberdade Nacional",
-      "number": 24
+      "number": 24,
+      "status": "ativo"
     },
     {
       "acronym": "PRI",
       "active": true,
       "color": "#7C2D12",
       "group": "Direita",
-      "id": 17,
+      "id": "17",
       "name": "Partido Revolucionário Inconstitucional",
-      "number": 26
+      "number": 26,
+      "status": "ativo"
     },
     {
       "acronym": "DC",
       "active": true,
       "color": "#2563EB",
       "group": "Direita",
-      "id": 5,
+      "id": "5",
       "name": "Democracia Cristã",
-      "number": 27
+      "number": 27,
+      "status": "ativo"
     },
     {
       "acronym": "PRTB",
       "active": true,
       "color": "#B45309",
       "group": "Direita",
-      "id": 9,
+      "id": "9",
       "name": "Partido Renovador Trabalhista Brookasileiro",
-      "number": 28
+      "number": 28,
+      "status": "ativo"
     },
     {
       "acronym": "PCO",
       "active": true,
       "color": "#7F1D1D",
       "group": "Esquerda",
-      "id": 35,
+      "id": "35",
       "name": "Partido da Causa Operária",
-      "number": 29
+      "number": 29,
+      "status": "ativo"
     },
     {
       "acronym": "NOVO",
       "active": true,
       "color": "#EA580C",
       "group": "Direita",
-      "id": 4,
-      "name": "NOVO",
-      "number": 30
+      "id": "4",
+      "name": "Partido Novo",
+      "number": 30,
+      "status": "ativo"
     },
     {
       "acronym": "PSTN",
       "active": true,
       "color": "#0D9488",
       "group": "Esquerda",
-      "id": 42,
+      "id": "42",
       "name": "Partido Social Trabalhista Nacional",
-      "number": 31
+      "number": 31,
+      "status": "ativo"
     },
     {
       "acronym": "PMN",
       "active": true,
       "color": "#9333EA",
       "group": "Centro",
-      "id": 28,
+      "id": "28",
       "name": "Partido Mobilização Nacional",
-      "number": 33
+      "number": 33,
+      "status": "ativo"
     },
     {
       "acronym": "DEM",
       "active": true,
       "color": "#0369A1",
       "group": "Direita",
-      "id": 7,
+      "id": "7",
       "name": "Democratas",
-      "number": 35
+      "number": 35,
+      "status": "ativo"
     },
     {
       "acronym": "AGIR",
       "active": true,
       "color": "#4F46E5",
       "group": "Direita",
-      "id": 6,
+      "id": "6",
       "name": "Agir",
-      "number": 36
+      "number": 36,
+      "status": "ativo"
     },
     {
       "acronym": "PSB",
       "active": true,
       "color": "#F59E0B",
       "group": "Esquerda",
-      "id": 39,
+      "id": "39",
       "name": "Partido Socialista Brookasileiro",
-      "number": 40
+      "number": 40,
+      "status": "ativo"
     },
     {
       "acronym": "UNIÃO",
       "active": true,
       "color": "#2563EB",
       "group": "Centro",
-      "id": 20,
+      "id": "20",
       "name": "União Brookasil",
-      "number": 44
+      "number": 44,
+      "status": "ativo"
     },
     {
       "acronym": "PSDB",
       "active": true,
       "color": "#1D4ED8",
       "group": "Centro",
-      "id": 23,
+      "id": "23",
       "name": "Partido da Social Democracia Brookasileira",
-      "number": 45
+      "number": 45,
+      "status": "ativo"
     },
     {
       "acronym": "PESP",
       "active": true,
       "color": "#047857",
       "group": "Direita",
-      "id": 15,
+      "id": "15",
       "name": "Partido da Esperança",
-      "number": 48
+      "number": 48,
+      "status": "ativo"
     },
     {
       "acronym": "PSOL",
       "active": true,
       "color": "#E11D48",
       "group": "Esquerda",
-      "id": 30,
+      "id": "30",
       "name": "Partido Socialismo e Liberdade",
-      "number": 50
+      "number": 50,
+      "status": "ativo"
     },
     {
       "acronym": "PATRIOTA",
       "active": true,
       "color": "#15803D",
       "group": "Direita",
-      "id": 8,
+      "id": "8",
       "name": "Patriota",
-      "number": 51
+      "number": 51,
+      "status": "ativo"
     },
     {
       "acronym": "PPL",
       "active": true,
       "color": "#B45309",
       "group": "Esquerda",
-      "id": 38,
+      "id": "38",
       "name": "Partido Pátria Livre",
-      "number": 54
+      "number": 54,
+      "status": "ativo"
     },
     {
       "acronym": "PSD",
       "active": true,
       "color": "#D97706",
       "group": "Centro",
-      "id": 21,
+      "id": "21",
       "name": "Partido Social Democrático",
-      "number": 55
-    },
-    {
-      "acronym": "PS",
-      "active": true,
-      "color": "#E11D48",
-      "group": "Esquerda",
-      "id": 41,
-      "name": "Partido Socialista",
-      "number": 56
+      "number": 55,
+      "status": "ativo"
     },
     {
       "acronym": "PRONA",
       "active": true,
       "color": "#312E81",
       "group": "Direita",
-      "id": 13,
+      "id": "13",
       "name": "Partido da Reedificação da Ordem Nacional",
-      "number": 57
+      "number": 57,
+      "status": "ativo"
     },
     {
       "acronym": "PFS",
       "active": true,
       "color": "#EF4444",
       "group": "Esquerda",
-      "id": 40,
+      "id": "40",
       "name": "Partido da Frente Socialista",
-      "number": 60
+      "number": 60,
+      "status": "ativo"
     },
     {
       "acronym": "PCdoB",
       "active": true,
       "color": "#B91C1C",
       "group": "Esquerda",
-      "id": 31,
+      "id": "31",
       "name": "Partido Comunista de Brookasil",
-      "number": 65
+      "number": 65,
+      "status": "ativo"
     },
     {
       "acronym": "PRNB",
       "active": true,
       "color": "#4F46E5",
       "group": "Centro",
-      "id": 27,
+      "id": "27",
       "name": "Partido da Reconstrução Nacional Brookasileira",
-      "number": 67
+      "number": 67,
+      "status": "ativo"
     },
     {
       "acronym": "AVANTE",
       "active": true,
       "color": "#D97706",
       "group": "Centro",
-      "id": 26,
+      "id": "26",
       "name": "Avante",
-      "number": 70
+      "number": 70,
+      "status": "ativo"
     },
     {
       "acronym": "PNTB",
       "active": true,
       "color": "#4338CA",
       "group": "Direita",
-      "id": 10,
+      "id": "10",
       "name": "Partido Nacional Trabalhista Brookasileiro",
-      "number": 75
+      "number": 75,
+      "status": "ativo"
     },
     {
       "acronym": "SOLIDARIEDADE",
       "active": true,
       "color": "#EA580C",
       "group": "Centro",
-      "id": 25,
+      "id": "25",
       "name": "Solidariedade",
-      "number": 77
+      "number": 77,
+      "status": "ativo"
     },
     {
       "acronym": "UP",
       "active": true,
       "color": "#991B1B",
       "group": "Esquerda",
-      "id": 34,
+      "id": "34",
       "name": "Unidade Popular",
-      "number": 80
+      "number": 80,
+      "status": "ativo"
     },
     {
       "acronym": "POL",
       "active": true,
       "color": "#1E293B",
       "group": "Direita",
-      "id": 11,
+      "id": "11",
       "name": "Partido da Ordem e Liberdade",
-      "number": 81
+      "number": 81,
+      "status": "ativo"
     },
     {
       "acronym": "ACN",
       "active": true,
       "color": "#6B21A8",
       "group": "Direita",
-      "id": 12,
+      "id": "12",
       "name": "Aliança Cristã Nacional",
-      "number": 84
+      "number": 84,
+      "status": "ativo"
     },
     {
       "acronym": "PMNL",
       "active": true,
       "color": "#292524",
       "group": "Direita",
-      "id": 16,
+      "id": "16",
       "name": "Partido Militar Nacionalista",
-      "number": 86
+      "number": 86,
+      "status": "ativo"
     }
   ],
   "candidacies": [],
   "auditLogs": [
+    {
+      "id": "audit_1798697400607",
+      "action": "ALL_CANDIDACIES_PURGED_NEW_ELECTION",
+      "reason": "Reset Geral de Pleito Eleitoral determinado pelo Tribunal Superior Eleitoral (TSE). 0 candidatura(s) removida(s) do Firebase Realtime Database. Todos os números de urna e cotas partidárias foram 100% liberados.",
+      "adminUser": "TSE_Brookasil@2026",
+      "adminRole": "tse",
+      "createdAt": "2026-12-31T06:10:00.607Z"
+    },
+    {
+      "id": "audit_1798697400445",
+      "action": "CANDIDACY_DELETED_TSE",
+      "candidateId": "cand_1798697399887_th8sk",
+      "ballotName": "TESTE V7 EDITADO",
+      "number": "97",
+      "office": "Deputado Federal",
+      "reason": "Exclusão definitiva de registro de candidatura pelo Tribunal Superior Eleitoral (TSE)",
+      "adminUser": "TSE_Brookasil@2026",
+      "adminRole": "tse",
+      "createdAt": "2026-12-31T06:10:00.446Z"
+    },
+    {
+      "id": "audit_1798697296205",
+      "action": "ALL_CANDIDACIES_PURGED_NEW_ELECTION",
+      "reason": "Reset Geral de Pleito Eleitoral determinado pelo Tribunal Superior Eleitoral (TSE). 0 candidatura(s) removida(s) do Firebase Realtime Database. Todos os números de urna e cotas partidárias foram 100% liberados.",
+      "adminUser": "TSE_Brookasil@2026",
+      "adminRole": "tse",
+      "createdAt": "2026-12-31T06:08:16.205Z"
+    },
+    {
+      "id": "audit_1798697295875",
+      "action": "ALL_CANDIDACIES_PURGED_NEW_ELECTION",
+      "reason": "Reset Geral de Pleito Eleitoral determinado pelo Tribunal Superior Eleitoral (TSE). 0 candidatura(s) removida(s) do Firebase Realtime Database. Todos os números de urna e cotas partidárias foram 100% liberados.",
+      "adminUser": "TSE_Brookasil@2026",
+      "adminRole": "tse",
+      "createdAt": "2026-12-31T06:08:15.875Z"
+    },
     {
       "id": "audit_1798696811899",
       "action": "ALL_CANDIDACIES_PURGED_NEW_ELECTION",

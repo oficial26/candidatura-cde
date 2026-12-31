@@ -314,7 +314,7 @@ app.get('/api/election', async (req: Request, res: Response) => {
   res.json({ election: current });
 });
 
-app.post('/api/election', async (req: Request, res: Response) => {
+const handleElectionUpdate = async (req: Request, res: Response) => {
   try {
     const body = req.body || {};
     const existing = (await getFirebaseElection().catch(() => null)) || loadElectionData();
@@ -368,9 +368,13 @@ app.post('/api/election', async (req: Request, res: Response) => {
     await saveFirebaseElection(updated);
     res.json({ success: true, election: updated });
   } catch (err: any) {
+    console.error('[Server] Erro ao salvar eleição:', err);
     res.status(500).json({ error: err.message || 'Erro ao salvar eleição' });
   }
-});
+};
+
+app.post('/api/election', handleElectionUpdate);
+app.put('/api/election', handleElectionUpdate);
 
 // 1.2 Get & Update Parties (Firebase Realtime Database)
 app.get('/api/parties', async (req: Request, res: Response) => {
@@ -739,6 +743,7 @@ const handleCandidateUpdate = async (req: Request, res: Response) => {
 
 app.patch('/api/candidacies/:id', handleCandidateUpdate);
 app.put('/api/candidacies/:id', handleCandidateUpdate);
+app.post('/api/candidacies/:id/update', handleCandidateUpdate);
 
 // Helper de Autorização Exclusiva do TSE
 function checkIsTseAuthorized(req: Request): boolean {
@@ -759,7 +764,7 @@ function checkIsTseAuthorized(req: Request): boolean {
 }
 
 // 2.1 Excluir Candidatura Individual (Exclusivo TSE)
-app.delete('/api/candidacies/:id', async (req: Request, res: Response) => {
+const handleCandidateDelete = async (req: Request, res: Response) => {
   try {
     if (!checkIsTseAuthorized(req)) {
       return res.status(403).json({
@@ -783,6 +788,7 @@ app.delete('/api/candidacies/:id', async (req: Request, res: Response) => {
     saveDatabase(rawData);
 
     // 3. Log de Auditoria
+    const resolvedAdminUser = String(req.body?.adminUser || req.headers['x-admin-user'] || req.query?.adminUser || 'tse');
     const auditRecord = {
       id: `audit_${Date.now()}`,
       action: 'CANDIDACY_DELETED_TSE',
@@ -791,7 +797,7 @@ app.delete('/api/candidacies/:id', async (req: Request, res: Response) => {
       number: deletedCand ? deletedCand.number : 'N/D',
       office: deletedCand ? (deletedCand.office || deletedCand.position) : 'N/D',
       reason: 'Exclusão definitiva de registro de candidatura pelo Tribunal Superior Eleitoral (TSE)',
-      adminUser: req.body?.adminUser || 'tse',
+      adminUser: resolvedAdminUser,
       adminRole: 'tse',
       createdAt: new Date().toISOString()
     };
@@ -809,7 +815,10 @@ app.delete('/api/candidacies/:id', async (req: Request, res: Response) => {
     console.error('[Server] Erro ao excluir candidatura:', err);
     res.status(500).json({ error: err.message || 'Erro ao excluir candidatura' });
   }
-});
+};
+
+app.delete('/api/candidacies/:id', handleCandidateDelete);
+app.post('/api/candidacies/:id/delete', handleCandidateDelete);
 
 // 2.1.1 Atualizar Status de Candidatura (Deferir / Indeferir / Reabrir - Firebase RTDB)
 const handleCandidateStatusUpdate = async (req: Request, res: Response) => {
@@ -878,7 +887,7 @@ app.post('/api/candidacies/purge', async (req: Request, res: Response) => {
       id: `audit_${Date.now()}`,
       action: 'ALL_CANDIDACIES_PURGED_NEW_ELECTION',
       reason: `Reset Geral de Pleito Eleitoral determinado pelo Tribunal Superior Eleitoral (TSE). ${firebaseDeletedCount} candidatura(s) removida(s) do Firebase Realtime Database. Todos os números de urna e cotas partidárias foram 100% liberados.`,
-      adminUser: req.body?.adminUser || 'tse',
+      adminUser: String(req.body?.adminUser || req.headers['x-admin-user'] || req.query?.adminUser || 'tse'),
       adminRole: 'tse',
       createdAt: new Date().toISOString()
     };

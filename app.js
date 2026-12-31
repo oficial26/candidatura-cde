@@ -812,8 +812,20 @@ function saveAuditLog(entry) {
 // Sincronização e Persistência do Sistema no Firebase Realtime Database
 let isSyncingToCloud = false;
 
+async function extractResponseError(res, fallbackMsg) {
+  const rawText = await res.text().catch(() => '');
+  try {
+    const parsed = rawText ? JSON.parse(rawText) : null;
+    if (parsed && parsed.error) return `${parsed.error} (HTTP ${res.status})`;
+  } catch (e) {}
+  if (rawText && rawText.trim().length > 0 && rawText.trim().length < 200 && !rawText.includes('<!DOCTYPE')) {
+    return `${rawText.trim()} (HTTP ${res.status})`;
+  }
+  return `${fallbackMsg} (HTTP ${res.status})`;
+}
+
 async function saveElectionToSupabase(election) {
-  if (!election) return false;
+  if (!election) return { ok: false, error: 'Dados da eleição ausentes.' };
   try {
     const res = await fetch('/api/election', {
       method: 'POST',
@@ -821,17 +833,21 @@ async function saveElectionToSupabase(election) {
       body: JSON.stringify(election)
     });
     if (res.ok) {
+      const data = await res.json().catch(() => ({}));
       console.log('[Firebase RTDB] Eleição e datas sincronizadas com sucesso!');
+      return { ok: true, election: data.election || election };
     }
-    return res.ok;
+    const errorMsg = await extractResponseError(res, 'O servidor não confirmou o salvamento da eleição');
+    console.warn('[Firebase RTDB] Falha ao sincronizar eleição:', errorMsg);
+    return { ok: false, status: res.status, error: errorMsg };
   } catch (err) {
     console.warn('[Firebase RTDB] Erro ao sincronizar eleição:', err);
-    return false;
+    return { ok: false, error: err?.message || 'Erro de rede ao salvar eleição' };
   }
 }
 
 async function savePartiesToSupabase(parties) {
-  if (!parties || !Array.isArray(parties)) return false;
+  if (!parties || !Array.isArray(parties)) return { ok: false, error: 'Lista de partidos inválida.' };
   try {
     const res = await fetch('/api/parties', {
       method: 'POST',
@@ -840,11 +856,14 @@ async function savePartiesToSupabase(parties) {
     });
     if (res.ok) {
       console.log(`[Firebase RTDB] ${parties.length} partidos sincronizados com sucesso!`);
+      return { ok: true };
     }
-    return res.ok;
+    const errorMsg = await extractResponseError(res, 'O servidor não confirmou o salvamento dos partidos');
+    console.warn('[Firebase RTDB] Falha ao sincronizar partidos:', errorMsg);
+    return { ok: false, status: res.status, error: errorMsg };
   } catch (err) {
     console.warn('[Firebase RTDB] Erro ao sincronizar partidos:', err);
-    return false;
+    return { ok: false, error: err?.message || 'Erro de rede ao salvar partidos' };
   }
 }
 
@@ -1616,16 +1635,20 @@ function onPartyChange() {
 
 function updateNumberPrefixAndSuffixConfig() {
   const partySelect = document.getElementById('form-party-select');
-  const selectedOpt = partySelect.options[partySelect.selectedIndex];
-  const partyNum = selectedOpt && selectedOpt.dataset.number ? selectedOpt.dataset.number : '--';
+  const selectedOpt = (partySelect && partySelect.options && partySelect.selectedIndex >= 0)
+    ? partySelect.options[partySelect.selectedIndex]
+    : null;
+  const partyNum = selectedOpt && selectedOpt.dataset && selectedOpt.dataset.number ? selectedOpt.dataset.number : '--';
 
   const prefixEl = document.getElementById('form-party-prefix');
   const suffixInput = document.getElementById('form-number-suffix');
   const helpEl = document.getElementById('form-number-help');
+  const officeSelect = document.getElementById('form-office-select');
 
-  prefixEl.textContent = partyNum;
+  if (prefixEl) prefixEl.textContent = partyNum;
+  if (!suffixInput || !helpEl || !officeSelect) return;
 
-  const officeId = document.getElementById('form-office-select').value;
+  const officeId = officeSelect.value;
   const office = getOfficeConfig(officeId);
 
   if (office.digits === 2) {
@@ -5006,12 +5029,12 @@ async function handleSaveElection(e) {
     const nextElection = { id: (currentElection && currentElection.id) || 'elec_2026', ...electionData };
 
     // 1. Salva no Servidor Central / Firebase RTDB primeiro para confirmar persistência real
-    const savedOk = await saveElectionToSupabase(nextElection);
-    if (!savedOk) {
-      throw new Error('O servidor não confirmou o salvamento no Firebase Realtime Database.');
+    const saveResult = await saveElectionToSupabase(nextElection);
+    if (!saveResult || !saveResult.ok) {
+      throw new Error((saveResult && saveResult.error) || 'O servidor não confirmou o salvamento no Firebase Realtime Database.');
     }
 
-    currentElection = nextElection;
+    currentElection = saveResult.election || nextElection;
 
     // 2. Atualiza cache local
     try {
@@ -5021,8 +5044,13 @@ async function handleSaveElection(e) {
     // 2.2 Purga de candidaturas anteriores se solicitado pelo TSE para troca de pleito
     const shouldResetCands = document.getElementById('modal-election-reset-cands')?.checked;
     if (shouldResetCands) {
-      await executePurgeAllCandidaciesInternal();
-      showToast('info', 'Candidaturas anteriores excluídas do Firebase e números liberados para este novo pleito.');
+      try {
+        await executePurgeAllCandidaciesInternal();
+        showToast('info', 'Candidaturas anteriores excluídas do Firebase e números liberados para este novo pleito.');
+      } catch (purgeErr) {
+        console.error('Erro ao purgar candidaturas na troca de eleição:', purgeErr);
+        showToast('warning', 'Eleição salva, mas falha ao zerar candidaturas anteriores: ' + (purgeErr.message || purgeErr));
+      }
     }
 
     const formattedElectionDate = formatElectionDateDisplay(currentElection.electionDate);
@@ -5383,9 +5411,9 @@ async function handleSaveParty(e) {
     }
 
     // Sincroniza partidos no Firebase RTDB
-    const partySyncOk = await savePartiesToSupabase(partiesList);
-    if (!partySyncOk) {
-      showToast('warning', 'Partido salvo localmente, mas houve falha ao sincronizar com o Firebase RTDB.');
+    const partySyncResult = await savePartiesToSupabase(partiesList);
+    if (!partySyncResult || !partySyncResult.ok) {
+      showToast('warning', 'Partido salvo localmente, mas falha ao sincronizar com o Firebase RTDB: ' + ((partySyncResult && partySyncResult.error) || 'erro desconhecido'));
     }
 
     closePartyModal();
@@ -5394,7 +5422,7 @@ async function handleSaveParty(e) {
     populatePartySelects();
   } catch (err) {
     console.error("Erro ao salvar partido:", err);
-    showToast('error', 'Falha ao salvar partido.');
+    showToast('error', 'Falha ao salvar partido: ' + (err.message || err));
   }
 }
 
@@ -5507,9 +5535,9 @@ async function executeDeleteParty(partyId) {
     } catch (e) {}
 
     // Sincroniza partidos no Firebase RTDB
-    const partySyncOk = await savePartiesToSupabase(partiesList);
-    if (!partySyncOk) {
-      showToast('warning', 'Partido excluído localmente, mas houve falha ao sincronizar com o Firebase RTDB.');
+    const partySyncResult = await savePartiesToSupabase(partiesList);
+    if (!partySyncResult || !partySyncResult.ok) {
+      showToast('warning', 'Partido excluído localmente, mas falha ao sincronizar com o Firebase RTDB: ' + ((partySyncResult && partySyncResult.error) || 'erro desconhecido'));
     }
 
     closeConfirmDeletePartyModal();
@@ -5522,7 +5550,7 @@ async function executeDeleteParty(partyId) {
     populatePartySelects();
   } catch (err) {
     console.error("Erro ao excluir partido:", err);
-    showToast('error', 'Falha ao excluir partido.');
+    showToast('error', 'Falha ao excluir partido: ' + (err.message || err));
   }
 }
 
@@ -6189,9 +6217,9 @@ async function executeJudgment(newStatus) {
         updatedAt: new Date().toISOString()
       };
 
-      // Atualização no Firebase Realtime Database via API do Servidor
+      // Atualização no Firebase Realtime Database via API do Servidor (POST compatível com proxies)
       const reopenRes = await fetch(`/api/candidacies/${encodeURIComponent(c.id)}/status`, {
-        method: 'PATCH',
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           status: 'pendente',
@@ -6200,8 +6228,7 @@ async function executeJudgment(newStatus) {
         })
       });
       if (!reopenRes.ok) {
-        const errData = await reopenRes.json().catch(() => ({}));
-        throw new Error(errData.error || `Erro HTTP ${reopenRes.status}`);
+        throw new Error(await extractResponseError(reopenRes, 'Falha ao devolver processo para pendente'));
       }
 
       // Atualiza na memória local
@@ -6235,7 +6262,7 @@ async function executeJudgment(newStatus) {
       return;
     } catch (err) {
       console.error('Erro ao devolver candidatura:', err);
-      showToast('error', 'Erro ao devolver processo para status pendente.');
+      showToast('error', 'Erro ao devolver processo para status pendente: ' + (err.message || err));
       return;
     }
   }
@@ -6268,9 +6295,9 @@ async function executeJudgment(newStatus) {
     const actingCourt = currentUser.role === 'tse' ? 'Tribunal Superior Eleitoral (TSE)' : compInfo.courtName;
 
     if (newStatus === 'excluida') {
-      // 1. Exclusão no Firebase Realtime Database via API do Servidor
-      const delRes = await fetch(`/api/candidacies/${encodeURIComponent(c.id)}`, {
-        method: 'DELETE',
+      // 1. Exclusão no Firebase Realtime Database via API do Servidor (POST compatível com proxies)
+      const delRes = await fetch(`/api/candidacies/${encodeURIComponent(c.id)}/delete`, {
+        method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'x-admin-role': 'tse',
@@ -6279,8 +6306,7 @@ async function executeJudgment(newStatus) {
         body: JSON.stringify({ adminUser: currentUser.login || 'tse', adminRole: 'tse' })
       });
       if (!delRes.ok) {
-        const errData = await delRes.json().catch(() => ({}));
-        throw new Error(errData.error || `Erro HTTP ${delRes.status} ao excluir no Firebase RTDB`);
+        throw new Error(await extractResponseError(delRes, 'Falha ao excluir no Firebase RTDB'));
       }
 
       // 3. Libera número no registro de urnas
@@ -6346,9 +6372,9 @@ async function executeJudgment(newStatus) {
       candidaciesList[localIdx] = { ...candidaciesList[localIdx], ...updates };
     }
 
-    // 2. Atualização no Firebase Realtime Database via API do Servidor
+    // 2. Atualização no Firebase Realtime Database via API do Servidor (POST compatível com proxies)
     const statusRes = await fetch(`/api/candidacies/${encodeURIComponent(c.id)}/status`, {
-      method: 'PATCH',
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         status: newStatus,
@@ -6357,8 +6383,7 @@ async function executeJudgment(newStatus) {
       })
     });
     if (!statusRes.ok) {
-      const errData = await statusRes.json().catch(() => ({}));
-      throw new Error(errData.error || `Erro HTTP ${statusRes.status} ao gravar julgamento`);
+      throw new Error(await extractResponseError(statusRes, 'Falha ao gravar julgamento'));
     }
 
     // 3. Registra Log Imutável de Auditoria
@@ -6390,7 +6415,7 @@ async function executeJudgment(newStatus) {
 
   } catch (error) {
     console.error("Erro ao julgar:", error);
-    showToast('error', 'Falha ao gravar julgamento judicial.');
+    showToast('error', 'Falha ao gravar julgamento judicial: ' + (error.message || error));
   }
 }
 
@@ -6624,15 +6649,14 @@ async function handleTseEditCandidateSubmit(e) {
   };
 
   try {
-    // 1. Atualiza no Firebase Realtime Database via API do Servidor
-    const editRes = await fetch(`/api/candidacies/${encodeURIComponent(candId)}`, {
-      method: 'PATCH',
+    // 1. Atualiza no Firebase Realtime Database via API do Servidor (POST compatível com proxies)
+    const editRes = await fetch(`/api/candidacies/${encodeURIComponent(candId)}/update`, {
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(updatedCandidate)
     });
     if (!editRes.ok) {
-      const errData = await editRes.json().catch(() => ({}));
-      throw new Error(errData.error || `Erro HTTP ${editRes.status} ao retificar no Firebase RTDB`);
+      throw new Error(await extractResponseError(editRes, 'Falha ao retificar candidatura no Firebase RTDB'));
     }
 
     // 2. Grava log imutável de auditoria no TSE
@@ -6667,7 +6691,7 @@ async function handleTseEditCandidateSubmit(e) {
 
   } catch (err) {
     console.error('Erro ao salvar retificação no TSE:', err);
-    showToast('error', 'Falha ao gravar retificação da candidatura.');
+    showToast('error', 'Falha ao gravar retificação da candidatura: ' + (err.message || err));
   }
 }
 
@@ -6757,9 +6781,9 @@ async function confirmTseDeleteSingle() {
   }
 
   try {
-    // 1. Exclusão no Firebase Realtime Database via API do Servidor
-    const delRes = await fetch(`/api/candidacies/${encodeURIComponent(candId)}`, {
-      method: 'DELETE',
+    // 1. Exclusão no Firebase Realtime Database via API do Servidor (POST compatível com proxies)
+    const delRes = await fetch(`/api/candidacies/${encodeURIComponent(candId)}/delete`, {
+      method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'x-admin-role': 'tse',
@@ -6771,8 +6795,7 @@ async function confirmTseDeleteSingle() {
       })
     });
     if (!delRes.ok) {
-      const errData = await delRes.json().catch(() => ({}));
-      throw new Error(errData.error || 'Falha ao excluir no Firebase RTDB');
+      throw new Error(await extractResponseError(delRes, 'Falha ao excluir no Firebase RTDB'));
     }
 
     // 3. Liberação de reserva de número no localStorage
@@ -6885,8 +6908,7 @@ async function executePurgeAllCandidaciesInternal() {
     })
   });
   if (!purgeRes.ok) {
-    const errData = await purgeRes.json().catch(() => ({}));
-    throw new Error(errData.error || `Erro HTTP ${purgeRes.status} ao purgar candidaturas no Firebase RTDB`);
+    throw new Error(await extractResponseError(purgeRes, 'Erro ao purgar candidaturas no Firebase RTDB'));
   }
 
   // 3. Limpeza das reservas de números no localStorage
