@@ -723,66 +723,13 @@ async function generateClientProposalPdf(cand) {
   }
 }
 
-// Inicialização imediata dos 51 candidatos e legendas a partir do Seed oficial
-if (typeof window !== 'undefined' && window.INITIAL_SEED_DATABASE) {
-  try {
-    if (window.INITIAL_SEED_DATABASE.candidates) {
-      candidaciesList = Object.entries(window.INITIAL_SEED_DATABASE.candidates)
-        .map(([id, val]) => ({
-          id: val.id || id,
-          hasProposalPdf: !!val.proposalPdf || true,
-          proposalsText: val.proposalsText || val.proposals || getDefaultProposals(val.office, val.ballotName, val.partyAcronym),
-          proposals: val.proposalsText || val.proposals || getDefaultProposals(val.office, val.ballotName, val.partyAcronym),
-          ...val
-        }))
-        .filter(c => !isSystemRecord(c));
-    }
-    if (window.INITIAL_SEED_DATABASE.parties) {
-      const pData = window.INITIAL_SEED_DATABASE.parties;
-      partiesList = Array.isArray(pData) ? pData : Object.values(pData);
-    }
-    if (window.INITIAL_SEED_DATABASE.elections) {
-      const eData = window.INITIAL_SEED_DATABASE.elections;
-      const eArr = Object.entries(eData).map(([id, val]) => ({ id, ...val }));
-      currentElection = eArr.find(e => isElectionOpen(e)) || eArr[0];
-      if (currentElection && !currentElection.status) {
-        currentElection.status = 'open';
-      }
-    }
-    if (window.INITIAL_SEED_DATABASE.settings && window.INITIAL_SEED_DATABASE.settings.courtCredentials) {
-      const cCreds = window.INITIAL_SEED_DATABASE.settings.courtCredentials;
-      activeCourtCredentials = Array.isArray(cCreds) ? cCreds : Object.values(cCreds);
-    }
-    console.log(`[Seed Inicial] Carregados ${candidaciesList.length} candidatos oficiais de Brookasil.`);
-  } catch (seedErr) {
-    console.warn('[Seed Inicial] Falha ao carregar seed inicial:', seedErr);
-  }
-}
+// Firebase Realtime Database é a fonte única da verdade para candidaturas.
+// Nenhum candidato fixo/hardcoded é carregado no código cliente.
 
 // ========================================================
 // INICIALIZAÇÃO E SINCRONIZAÇÃO EM TEMPO REAL
 // ========================================================
 document.addEventListener("DOMContentLoaded", () => {
-  // Limpeza preventiva de configurações do sistema salvas indevidamente em cache local
-  try {
-    const cached = localStorage.getItem('brookasil_candidacies');
-    if (cached) {
-      const parsed = JSON.parse(cached);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        const sanitized = parsed.filter(c => !isSystemRecord(c)).map(c => ({
-          ...c,
-          hasProposalPdf: !!c.proposalPdf || true,
-          proposalsText: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym),
-          proposals: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym)
-        }));
-        localStorage.setItem('brookasil_candidacies', JSON.stringify(sanitized));
-        if (candidaciesList.length === 0) {
-          candidaciesList = sanitized;
-        }
-      }
-    }
-  } catch (e) {}
-
   initTheme();
   initIcons();
   checkAuthSession();
@@ -903,66 +850,67 @@ async function savePartiesToSupabase(parties) {
 
 async function bootstrapApplicationData() {
   // 1. Carrega os candidatos diretamente do Firebase Realtime Database via backend Express
+  // (inclui lista vazia [] quando todas as candidaturas foram apagadas)
+  let candidatesLoadedFromServer = false;
   try {
     const srvRes = await fetch('/api/candidacies');
     if (srvRes.ok) {
       const srvData = await srvRes.json();
       const candArray = Array.isArray(srvData) ? srvData : (Array.isArray(srvData.candidacies) ? srvData.candidacies : []);
-      if (candArray.length > 0) {
-        candidaciesList = candArray.filter(c => !isSystemRecord(c)).map(c => ({
-          ...c,
-          id: String(c.id),
-          fullName: c.fullName || c.full_name || '',
-          ballotName: c.ballotName || c.ballot_name || '',
-          number: String(c.number || ''),
-          office: c.office || c.position || '',
-          partyId: c.partyId || c.partyid || '',
-          partyAcronym: c.partyAcronym || c.partyacronym || '',
-          partyName: c.partyName || c.partyname || '',
-          partyNumber: c.partyNumber || c.partynumber || '',
-          partyColor: c.partyColor || c.party?.color || '#2563eb',
-          stateId: c.stateId || c.state || 'brookhaven',
-          state: c.state || c.stateId || 'brookhaven',
-          cityId: c.cityId || c.city || 'ALL',
-          city: c.city || c.cityId || 'ALL',
-          status: (c.status || 'pendente').toLowerCase(),
-          photo: c.photo || '',
-          hasProposalPdf: !!c.proposalPdf || !!c.hasProposalPdf || true,
-          proposalPdf: c.proposalPdf || null,
-          proposalsText: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym),
-          proposals: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym),
-          tiktok: c.tiktok || '',
-          viceName: c.viceName || c.vicename || ''
-        }));
-        console.log(`[Firebase RTDB] ${candidaciesList.length} candidaturas carregadas com sucesso!`);
-        try {
-          localStorage.setItem('brookasil_candidacies', JSON.stringify(candidaciesList));
-        } catch (e) {}
-        updateGlobalStats();
-        renderConfirmedCandidates();
-        if (currentUser) {
-          renderAdminCandidacies();
-        }
+      candidaciesList = candArray.filter(c => !isSystemRecord(c)).map(c => ({
+        ...c,
+        id: String(c.id),
+        fullName: c.fullName || c.full_name || '',
+        ballotName: c.ballotName || c.ballot_name || '',
+        number: String(c.number || ''),
+        office: c.office || c.position || '',
+        partyId: c.partyId || c.partyid || '',
+        partyAcronym: c.partyAcronym || c.partyacronym || '',
+        partyName: c.partyName || c.partyname || '',
+        partyNumber: c.partyNumber || c.partynumber || '',
+        partyColor: c.partyColor || c.party?.color || '#2563eb',
+        stateId: c.stateId || c.state || 'brookhaven',
+        state: c.state || c.stateId || 'brookhaven',
+        cityId: c.cityId || c.city || 'ALL',
+        city: c.city || c.cityId || 'ALL',
+        status: (c.status || 'pendente').toLowerCase(),
+        photo: c.photo || '',
+        hasProposalPdf: c.hasProposalPdf !== false,
+        proposalPdf: c.proposalPdf || null,
+        proposalsText: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym),
+        proposals: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym),
+        tiktok: c.tiktok || '',
+        viceName: c.viceName || c.vicename || ''
+      }));
+      candidatesLoadedFromServer = true;
+      console.log(`[Firebase RTDB] ${candidaciesList.length} candidaturas sincronizadas.`);
+      try {
+        localStorage.setItem('brookasil_candidacies', JSON.stringify(candidaciesList));
+      } catch (e) {}
+      updateGlobalStats();
+      renderConfirmedCandidates();
+      if (currentUser) {
+        renderAdminCandidacies();
+        updateAdminCharts();
       }
     }
   } catch (e) {
     console.warn('[Firebase RTDB] Fetch inicial de candidaturas:', e);
   }
 
-  // Fallback de cache local caso o servidor esteja inicializando
-  if (candidaciesList.length === 0) {
+  // Fallback de cache local SOMENTE se o servidor não respondeu
+  if (!candidatesLoadedFromServer) {
     try {
       const cached = localStorage.getItem('brookasil_candidacies');
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           candidaciesList = parsed.filter(c => !isSystemRecord(c)).map(c => ({
             ...c,
-            hasProposalPdf: !!c.proposalPdf || true,
+            hasProposalPdf: c.hasProposalPdf !== false,
             proposalsText: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym),
             proposals: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym)
           }));
-          console.log(`[Cache Local] ${candidaciesList.length} candidaturas restauradas.`);
           updateGlobalStats();
           renderConfirmedCandidates();
         }
@@ -6979,7 +6927,7 @@ async function executeTsePurgeAll() {
     showToast('success', 'Todas as candidaturas foram excluídas com sucesso pelo TSE! Números liberados para a nova eleição.');
   } catch (err) {
     console.error('Erro na purga geral:', err);
-    showToast('error', 'Erro ao zerar candidaturas no Firebase.');
+    showToast('error', 'Erro ao zerar candidaturas no Firebase: ' + (err.message || err));
   } finally {
     if (confirmBtn) {
       confirmBtn.disabled = false;
@@ -7120,14 +7068,28 @@ function updateAdminCharts() {
   });
 }
 
+let isRefreshingAdminData = false;
+let adminPollBackoffUntil = 0;
+
 async function refreshAdminData(silent = false) {
+  if (isRefreshingAdminData) return;
+  if (silent && Date.now() < adminPollBackoffUntil) return;
+  isRefreshingAdminData = true;
+
   if (!silent) showToast('info', 'Sincronizando candidaturas com o banco de dados...');
 
   let cloudCandidates = null;
 
   // 1. Consulta ao Firebase Realtime Database via backend Express
+  // (manual força leitura nova; polling silencioso usa cache curto para evitar excesso de requisições)
   try {
-    const srvRes = await fetch('/api/candidacies?fresh=1');
+    const url = silent ? '/api/candidacies' : '/api/candidacies?fresh=1';
+    const srvRes = await fetch(url);
+    if (srvRes.status === 429) {
+      adminPollBackoffUntil = Date.now() + 120000;
+      console.warn('[Sync] Limite de requisições atingido (429). Pausando sincronização automática por 2 minutos.');
+      return;
+    }
     if (srvRes.ok) {
       const srvData = await srvRes.json();
       const candArray = Array.isArray(srvData) ? srvData : (Array.isArray(srvData.candidacies) ? srvData.candidacies : []);
@@ -7141,6 +7103,8 @@ async function refreshAdminData(silent = false) {
     }
   } catch (e) {
     console.warn('[Sync Firebase RTDB] Falha na consulta:', e);
+  } finally {
+    isRefreshingAdminData = false;
   }
 
   if (cloudCandidates !== null) {
@@ -7171,12 +7135,12 @@ async function refreshAdminData(silent = false) {
   }
 }
 
-// Sincronizador periódico em segundo plano para o painel administrativo (a cada 20 segundos)
+// Sincronizador periódico em segundo plano para o painel administrativo (a cada 60 segundos, apenas com aba visível)
 setInterval(() => {
-  if (currentUser) {
+  if (currentUser && !document.hidden) {
     refreshAdminData(true);
   }
-}, 20000);
+}, 60000);
 
 // ========================================================
 // SISTEMA DE TOASTS

@@ -74,9 +74,12 @@ function isSystemRecord(c: any): boolean {
   );
 }
 
-// Lightweight short-TTL cache to keep repeated polling fast while staying fresh
+// Short-TTL in-memory caches invalidated immediately on every mutation
 let candidatesCache: { data: any[]; ts: number } | null = null;
-const CANDIDATES_CACHE_TTL_MS = 5000;
+let electionCache: { data: any | null; ts: number } | null = null;
+let partiesCache: { data: any[]; ts: number } | null = null;
+const CANDIDATES_CACHE_TTL_MS = 15000;
+const META_CACHE_TTL_MS = 15000;
 
 export function invalidateCandidatesCache(): void {
   candidatesCache = null;
@@ -121,11 +124,13 @@ function stripPdfForCandidateList(c: any): { record: any; pdf: string | null } {
 // ELECTION CONFIG
 // ----------------------------------------------------
 export async function getFirebaseElection(): Promise<any | null> {
-  const data = await rtdbRequest('election', 'GET');
-  if (data && typeof data === 'object' && data.electionDate) {
-    return data;
+  if (electionCache && Date.now() - electionCache.ts < META_CACHE_TTL_MS) {
+    return electionCache.data;
   }
-  return null;
+  const data = await rtdbRequest('election', 'GET');
+  const result = data && typeof data === 'object' && data.electionDate ? data : null;
+  electionCache = { data: result, ts: Date.now() };
+  return result;
 }
 
 export async function saveFirebaseElection(election: any): Promise<boolean> {
@@ -135,6 +140,7 @@ export async function saveFirebaseElection(election: any): Promise<boolean> {
     updatedAt: election.updatedAt || new Date().toISOString()
   };
   await rtdbRequest('election', 'PUT', payload);
+  electionCache = { data: payload, ts: Date.now() };
   return true;
 }
 
@@ -142,10 +148,18 @@ export async function saveFirebaseElection(election: any): Promise<boolean> {
 // PARTIES
 // ----------------------------------------------------
 export async function getFirebaseParties(): Promise<any[]> {
+  if (partiesCache && Date.now() - partiesCache.ts < META_CACHE_TTL_MS) {
+    return partiesCache.data;
+  }
   const data = await rtdbRequest('parties', 'GET');
-  if (!data) return [];
+  if (!data) {
+    partiesCache = { data: [], ts: Date.now() };
+    return [];
+  }
   const list = Array.isArray(data) ? data.filter(Boolean) : Object.values(data).filter(Boolean);
-  return list.sort((a: any, b: any) => (Number(a.number) || 999) - (Number(b.number) || 999));
+  const sorted = list.sort((a: any, b: any) => (Number(a.number) || 999) - (Number(b.number) || 999));
+  partiesCache = { data: sorted, ts: Date.now() };
+  return sorted;
 }
 
 export async function saveFirebaseParties(parties: any[]): Promise<boolean> {
@@ -158,6 +172,7 @@ export async function saveFirebaseParties(parties: any[]): Promise<boolean> {
     map[key] = { ...p, id: p.id !== undefined ? p.id : rawId };
   });
   await rtdbRequest('parties', 'PUT', map);
+  partiesCache = null;
   return true;
 }
 
@@ -450,56 +465,10 @@ export async function initFirebaseDatabase(): Promise<boolean> {
       console.log(`[Firebase RTDB] ${localDb.parties.length} partidos inicializados.`);
     }
 
-    // 3. Seed candidates if empty (split PDFs into /candidatePdfs)
+    // 3. Report candidates count (never auto-re-seed deleted candidates!)
     const candCount = existingCandKeys ? Object.keys(existingCandKeys).length : 0;
-    if (candCount === 0 && Array.isArray(localDb.candidacies) && localDb.candidacies.length > 0) {
-      console.log(`[Firebase RTDB] Migrando ${localDb.candidacies.length} candidaturas federais (separando PDFs)...`);
-      const candidatesMap: Record<string, any> = {};
-      const pdfQueue: Array<{ key: string; pdf: string; ballotName: string; protocol: string }> = [];
-
-      for (const c of localDb.candidacies) {
-        if (isSystemRecord(c)) continue;
-        const { record, pdf } = stripPdfForCandidateList(c);
-        const key = sanitizeRtdbKey(record.id || `cand_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
-        record.id = record.id || key;
-        candidatesMap[key] = record;
-        if (pdf) {
-          pdfQueue.push({
-            key,
-            pdf,
-            ballotName: record.ballotName || '',
-            protocol: record.protocol || ''
-          });
-        }
-      }
-
-      // Write candidate metadata + photos in one batch PUT
-      await rtdbRequest('candidates', 'PUT', candidatesMap);
-      console.log(`[Firebase RTDB] ${Object.keys(candidatesMap).length} candidaturas enviadas com sucesso!`);
-
-      // Upload PDFs in batches of 4 so we never overload the request size
-      let pdfOk = 0;
-      for (let i = 0; i < pdfQueue.length; i += 4) {
-        const batch = pdfQueue.slice(i, i + 4);
-        await Promise.all(
-          batch.map(async (item) => {
-            try {
-              await saveFirebaseCandidatePdf(item.key, item.pdf, {
-                ballotName: item.ballotName,
-                protocol: item.protocol
-              });
-              pdfOk++;
-            } catch (e: any) {
-              console.warn(`[Firebase RTDB] Falha ao enviar PDF ${item.key}:`, e?.message);
-            }
-          })
-        );
-      }
-      console.log(`[Firebase RTDB] ${pdfOk}/${pdfQueue.length} PDFs de propostas armazenados em /candidatePdfs.`);
-      invalidateCandidatesCache();
-    } else {
-      console.log(`[Firebase RTDB] Conectado! ${candCount} candidaturas e ${partyCount} partidos ativos.`);
-    }
+    invalidateCandidatesCache();
+    console.log(`[Firebase RTDB] Conectado! ${candCount} candidaturas e ${partyCount} partidos ativos.`);
 
     return true;
   } catch (err: any) {

@@ -12,19 +12,7 @@
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
 
-  <!-- Script de Sanitização Eleitoral Imediata (Zero Cache Bug) -->
-  <script>
-    try {
-      var _se = localStorage.getItem('brookasil_election');
-      if (_se) {
-        var _pe = JSON.parse(_se);
-        if (_pe && (_pe.type === 'Municipal' || String(_pe.type).toLowerCase() === 'municipal' || _pe.status === 'closed' || _pe.status === 'encerrada')) {
-          localStorage.removeItem('brookasil_election');
-          localStorage.removeItem('brookasil_candidacies');
-        }
-      }
-    } catch (e) {}
-  </script>
+  <!-- Inicialização limpa: estado oficial sempre sincronizado com Firebase Realtime Database -->
 
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3020,10 +3008,7 @@
   <!-- Toast Notification Container -->
   <div id="toast-container" class="fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-[110] flex flex-col gap-2 pointer-events-none"></div>
 
-  <!-- Seed Database Offline & Instant Load -->
-  <script src="./seed_data.js"></script>
-
   <!-- Companion JavaScript Engine -->
-  <script src="./app.js?v=20261230_firebase_rtdb_v3"></script>
+  <script src="./app.js?v=20261230_firebase_rtdb_v5"></script>
 </body>
 </html>

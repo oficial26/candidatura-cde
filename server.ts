@@ -201,144 +201,8 @@ function generateToken(): string {
   return crypto.randomBytes(32).toString('hex');
 }
 
-// Initial sample candidacies to demonstrate functional system immediately
-const INITIAL_CANDIDACIES: Candidacy[] = [
-  {
-    id: 'cand-001',
-    protocol: 'BRK-2026-948201',
-    full_name: 'Arthur Mendonça Silveira',
-    ballot_name: 'Arthur Silveira',
-    photo: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80',
-    state: 'Brookhaven',
-    position: 'Governador',
-    party: {
-      id: 1,
-      name: 'Partido Liberal',
-      acronym: 'PL',
-      number: 22,
-      color: '#1E3A8A'
-    },
-    number: '22',
-    biography: 'Advogado e servidor público com mais de 15 anos de atuação na gestão metropolitana de Brookhaven.',
-    proposals: '1. Modernização do sistema de transporte público urbano.\n2. Programa de incentivo à indústria tecnológica em Brookhaven.\n3. Fortalecimento da segurança pública integrada.',
-    status: 'DEFERIDA',
-    created_at: '2026-08-10T14:30:00.000Z',
-    updated_at: '2026-08-12T09:15:00.000Z',
-    reviewed_by: 'tre.brookhaven'
-  },
-  {
-    id: 'cand-002',
-    protocol: 'BRK-2026-312948',
-    full_name: 'Helena Duarte Fontes',
-    ballot_name: 'Helena Fontes',
-    photo: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=400&q=80',
-    state: 'Brookhaven',
-    position: 'Senador',
-    party: {
-      id: 29,
-      name: 'Partido dos Trabalhadores',
-      acronym: 'PT',
-      number: 13,
-      color: '#DC2626'
-    },
-    number: '131',
-    biography: 'Professora universitária, socióloga e defensora dos direitos sociais e trabalhistas em Brookasil.',
-    proposals: '1. Expansão dos investimentos federais na educação básica.\n2. Reforma tributária solidária e fomento à economia cooperativa.\n3. Plano emergencial de sustentabilidade hídrica.',
-    status: 'PENDENTE',
-    created_at: '2026-08-15T11:20:00.000Z',
-    updated_at: '2026-08-15T11:20:00.000Z'
-  },
-  {
-    id: 'cand-003',
-    protocol: 'BRK-2026-784019',
-    full_name: 'Marcos Vinícius de Alencar',
-    ballot_name: 'Marcos Alencar',
-    photo: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=400&q=80',
-    state: 'Novacore',
-    position: 'Deputado Federal',
-    party: {
-      id: 20,
-      name: 'União Brookasil',
-      acronym: 'UNIÃO',
-      number: 44,
-      color: '#2563EB'
-    },
-    number: '4450',
-    biography: 'Engenheiro de automação e empresário do pólo digital de Novacore, focado em inovação legislativa.',
-    proposals: '1. Desregulamentação e incentivo a startups no Congresso.\n2. Conectividade 5G em 100% das escolas públicas de Novacore.\n3. Transparência algorítmica nos gastos governamentais.',
-    status: 'PENDENTE',
-    created_at: '2026-08-18T16:45:00.000Z',
-    updated_at: '2026-08-18T16:45:00.000Z'
-  },
-  {
-    id: 'cand-004',
-    protocol: 'BRK-2026-551902',
-    full_name: 'Beatriz Vasconcelos Ramos',
-    ballot_name: 'Bia Vasconcelos',
-    photo: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=400&q=80',
-    state: 'Fortemega',
-    position: 'Governador',
-    party: {
-      id: 4,
-      name: 'NOVO',
-      acronym: 'NOVO',
-      number: 30,
-      color: '#EA580C'
-    },
-    number: '30',
-    biography: 'Economista com especialização em finanças públicas e desestatização, ex-secretária de planejamento de Fortemega.',
-    proposals: '1. Corte de gastos públicos supérfluos e enxugamento de secretarias.\n2. Descentralização orçamentária para municípios do interior.\n3. Parcerias público-privadas em infraestrutura rodoviária.',
-    status: 'PENDENTE',
-    created_at: '2026-08-20T10:10:00.000Z',
-    updated_at: '2026-08-20T10:10:00.000Z'
-  },
-  {
-    id: 'cand-005',
-    protocol: 'BRK-2026-102947',
-    full_name: 'Carlos Eduardo Nogueira',
-    ballot_name: 'Delegado Nogueira',
-    photo: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?auto=format&fit=crop&w=400&q=80',
-    state: 'Florêmix',
-    position: 'Deputado Estadual',
-    party: {
-      id: 3,
-      name: 'Republicanos',
-      acronym: 'REP',
-      number: 10,
-      color: '#0D9488'
-    },
-    number: '10123',
-    biography: 'Delegado de polícia há 18 anos, atuando na linha de frente do combate ao crime organizado em Florêmix.',
-    proposals: '1. Reestruturação salarial e equipamentos de última geração para as forças policiais.\n2. Rondas ostensivas nas zonas rurais de Florêmix.\n3. Endurecimento do código disciplinar penitenciário.',
-    status: 'PENDENTE',
-    created_at: '2026-08-22T08:50:00.000Z',
-    updated_at: '2026-08-22T08:50:00.000Z'
-  },
-  {
-    id: 'cand-006',
-    protocol: 'BRK-2026-883710',
-    full_name: 'Valdemar Antunes Correa',
-    ballot_name: 'Valdemar do Povo',
-    photo: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?auto=format&fit=crop&w=400&q=80',
-    state: 'Brookhaven',
-    position: 'Prefeito',
-    party: {
-      id: 19,
-      name: 'Movimento Democrático Brookasileiro',
-      acronym: 'MDB',
-      number: 15,
-      color: '#059669'
-    },
-    number: '15',
-    biography: 'Comerciante local e líder comunitário atuante no centro histórico de Brookhaven há 25 anos.',
-    proposals: '1. Revitalização do centro histórico e calçadões comerciais.\n2. Postos de saúde com atendimento 24h e farmácia popular local.\n3. Isenção de taxas para microempreendedores individuais.',
-    status: 'INDEFERIDA',
-    rejection_reason: 'Inconformidade na documentação de quitação eleitoral e ausência de certidão criminal negativa.',
-    created_at: '2026-08-05T13:00:00.000Z',
-    updated_at: '2026-08-07T11:40:00.000Z',
-    reviewed_by: 'tre.brookhaven'
-  }
-];
+// No hardcoded candidates — Firebase Realtime Database is the single source of truth
+const INITIAL_CANDIDACIES: Candidacy[] = [];
 
 function loadDatabase(): DatabaseSchema {
   try {
@@ -357,10 +221,10 @@ function loadDatabase(): DatabaseSchema {
     console.error('Error loading database file, falling back to initial data:', err);
   }
 
-  // Initial seed
+  // Initial seed (parties only, empty candidacies)
   const initialData: DatabaseSchema = {
     parties: INITIAL_PARTIES,
-    candidacies: INITIAL_CANDIDACIES
+    candidacies: []
   };
   saveDatabase(initialData);
   return initialData;
@@ -1005,34 +869,28 @@ app.post('/api/candidacies/purge', async (req: Request, res: Response) => {
       });
     }
 
+    // 1. Remove TODAS as candidaturas do Firebase Realtime Database
+    const firebaseDeletedCount = await purgeFirebaseCandidates();
+
+    // 2. Zera cache local em memória e arquivo data/database.json
     const rawData = fs.existsSync(DB_FILE) ? JSON.parse(fs.readFileSync(DB_FILE, 'utf-8')) : db;
     const totalRemoved = (rawData.candidacies || []).length;
-
-    // 1. Zera banco local
     rawData.candidacies = [];
     db.candidacies = [];
-    saveDatabase(rawData);
-
-    // 2. Remove TODAS as candidaturas do Firebase Realtime Database
-    let firebaseDeletedCount = 0;
-    try {
-      firebaseDeletedCount = await purgeFirebaseCandidates();
-    } catch (fbErr: any) {
-      console.warn('[Server] Erro ao purgar candidaturas no Firebase RTDB:', fbErr?.message);
-    }
 
     // 3. Log de Auditoria Solene do TSE
     const auditRecord = {
       id: `audit_${Date.now()}`,
       action: 'ALL_CANDIDACIES_PURGED_NEW_ELECTION',
-      reason: `Reset Geral de Pleito Eleitoral determinado pelo Tribunal Superior Eleitoral (TSE). ${firebaseDeletedCount || totalRemoved} candidaturas removidas do Firebase Realtime Database. Todos os números de urna e cotas partidárias foram 100% liberados.`,
+      reason: `Reset Geral de Pleito Eleitoral determinado pelo Tribunal Superior Eleitoral (TSE). ${firebaseDeletedCount} candidatura(s) removida(s) do Firebase Realtime Database. Todos os números de urna e cotas partidárias foram 100% liberados.`,
       adminUser: req.body?.adminUser || 'tse',
       adminRole: 'tse',
       createdAt: new Date().toISOString()
     };
-    if (!db.auditLogs) db.auditLogs = [];
-    db.auditLogs.unshift(auditRecord);
-    saveDatabase(db);
+    if (!Array.isArray(rawData.auditLogs)) rawData.auditLogs = [];
+    rawData.auditLogs.unshift(auditRecord);
+    db.auditLogs = rawData.auditLogs;
+    saveDatabase(rawData);
     saveFirebaseAuditLog(auditRecord).catch(() => {});
 
     res.json({
