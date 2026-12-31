@@ -749,8 +749,9 @@ function checkIsTseAuthorized(req: Request): boolean {
     if (session && session.user && session.user.role === 'TSE') return true;
   }
   const body = req.body || {};
-  const role = String(body.adminRole || body.role || req.headers['x-admin-role'] || '').toLowerCase();
-  const user = String(body.adminUser || body.user || req.headers['x-admin-user'] || '').toLowerCase();
+  const query = req.query || {};
+  const role = String(body.adminRole || body.role || req.headers['x-admin-role'] || query.adminRole || query.role || '').toLowerCase();
+  const user = String(body.adminUser || body.user || req.headers['x-admin-user'] || query.adminUser || query.user || '').toLowerCase();
   if (role === 'tse' || user === 'tse' || user.includes('tse_brookasil')) {
     return true;
   }
@@ -771,21 +772,15 @@ app.delete('/api/candidacies/:id', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Identificador de candidatura não fornecido.' });
     }
 
-    // 1. Remove da memória e arquivo local
+    // 1. Remove do Firebase Realtime Database primeiro para garantir consistência
+    await deleteFirebaseCandidate(candId);
+
+    // 2. Remove da memória e arquivo local
     const rawData = fs.existsSync(DB_FILE) ? JSON.parse(fs.readFileSync(DB_FILE, 'utf-8')) : db;
-    const initialCount = (rawData.candidacies || []).length;
     const deletedCand = (rawData.candidacies || []).find((c: any) => String(c.id) === candId || String(c.protocol) === candId);
-    
     rawData.candidacies = (rawData.candidacies || []).filter((c: any) => String(c.id) !== candId && String(c.protocol) !== candId);
     db.candidacies = rawData.candidacies;
     saveDatabase(rawData);
-
-    // 2. Remove do Firebase Realtime Database
-    try {
-      await deleteFirebaseCandidate(candId);
-    } catch (fbErr: any) {
-      console.warn('[Server] Erro ao excluir no Firebase RTDB:', fbErr?.message);
-    }
 
     // 3. Log de Auditoria
     const auditRecord = {

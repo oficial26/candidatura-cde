@@ -6271,7 +6271,11 @@ async function executeJudgment(newStatus) {
       // 1. Exclusão no Firebase Realtime Database via API do Servidor
       const delRes = await fetch(`/api/candidacies/${encodeURIComponent(c.id)}`, {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-role': 'tse',
+          'x-admin-user': String(currentUser.login || 'tse')
+        },
         body: JSON.stringify({ adminUser: currentUser.login || 'tse', adminRole: 'tse' })
       });
       if (!delRes.ok) {
@@ -6756,7 +6760,11 @@ async function confirmTseDeleteSingle() {
     // 1. Exclusão no Firebase Realtime Database via API do Servidor
     const delRes = await fetch(`/api/candidacies/${encodeURIComponent(candId)}`, {
       method: 'DELETE',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-admin-role': 'tse',
+        'x-admin-user': String(currentUser.login || currentUser.name || 'tse')
+      },
       body: JSON.stringify({
         adminUser: currentUser.login || currentUser.name || 'tse',
         adminRole: 'tse'
@@ -6812,7 +6820,7 @@ async function confirmTseDeleteSingle() {
 
   } catch (err) {
     console.error('Erro ao excluir candidatura pelo TSE:', err);
-    showToast('error', 'Falha ao processar exclusão no Firebase Realtime Database.');
+    showToast('error', 'Falha ao excluir no Firebase RTDB: ' + (err.message || err));
   } finally {
     if (confirmBtn) {
       confirmBtn.disabled = false;
@@ -6865,7 +6873,11 @@ async function executePurgeAllCandidaciesInternal() {
   // 1. Purge no Firebase Realtime Database via Servidor Backend API
   const purgeRes = await fetch('/api/candidacies/purge', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-admin-role': 'tse',
+      'x-admin-user': String(currentUser?.login || 'tse')
+    },
     body: JSON.stringify({
       adminUser: currentUser?.login || 'tse',
       adminRole: 'tse',

@@ -382,6 +382,38 @@
   "candidacies": [],
   "auditLogs": [
     {
+      "id": "audit_1798696811899",
+      "action": "ALL_CANDIDACIES_PURGED_NEW_ELECTION",
+      "reason": "Reset Geral de Pleito Eleitoral determinado pelo Tribunal Superior Eleitoral (TSE). 0 candidatura(s) removida(s) do Firebase Realtime Database. Todos os números de urna e cotas partidárias foram 100% liberados.",
+      "adminUser": "tse",
+      "adminRole": "tse",
+      "createdAt": "2026-12-31T06:00:11.899Z"
+    },
+    {
+      "id": "audit_1798696811793",
+      "action": "CANDIDACY_DELETED_TSE",
+      "candidateId": "cand_1798696811558_h3g15",
+      "ballotName": "TESTE QUERY",
+      "number": "96",
+      "office": "Deputado Federal",
+      "reason": "Exclusão definitiva de registro de candidatura pelo Tribunal Superior Eleitoral (TSE)",
+      "adminUser": "tse",
+      "adminRole": "tse",
+      "createdAt": "2026-12-31T06:00:11.793Z"
+    },
+    {
+      "id": "audit_1798696811494",
+      "action": "CANDIDACY_DELETED_TSE",
+      "candidateId": "cand_1798696801906_86m0n",
+      "ballotName": "TESTE PROXY",
+      "number": "96",
+      "office": "Deputado Federal",
+      "reason": "Exclusão definitiva de registro de candidatura pelo Tribunal Superior Eleitoral (TSE)",
+      "adminUser": "tse",
+      "adminRole": "tse",
+      "createdAt": "2026-12-31T06:00:11.494Z"
+    },
+    {
       "id": "audit_1798696122717",
       "action": "ALL_CANDIDACIES_PURGED_NEW_ELECTION",
       "reason": "Reset Geral de Pleito Eleitoral determinado pelo Tribunal Superior Eleitoral (TSE). 1 candidatura(s) removida(s) do Firebase Realtime Database. Todos os números de urna e cotas partidárias foram 100% liberados.",
