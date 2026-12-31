@@ -18,6 +18,272 @@ const FIREBASE_CONFIG = {
 };
 
 // ========================================================
+// 1.1 FALLBACK DIRETO PARA FIREBASE RTDB (SITE OFICIAL / STATIC HOSTING)
+// ========================================================
+const RTDB_BASE_URL = FIREBASE_CONFIG.databaseURL.replace(/\/+$/, "");
+let useDirectRtdbFallback = false;
+
+function rtdbSanitizeKey(key) {
+  return String(key || '').trim().replace(/[.#$\[\]/]/g, '_');
+}
+
+function isJsonContentType(res) {
+  const ct = (res && res.headers && typeof res.headers.get === 'function')
+    ? String(res.headers.get('content-type') || '')
+    : '';
+  return ct.toLowerCase().includes('application/json');
+}
+
+function shouldFallbackToDirectRtdb(res) {
+  if (!res) return true;
+  if (res.status === 405 || res.status === 501) {
+    useDirectRtdbFallback = true;
+    return true;
+  }
+  if (res.status === 404 || res.status === 502 || res.status === 503 || res.status === 504) {
+    return true;
+  }
+  // Em hospedagem estática (SPA), GET /api/* pode retornar 200 com text/html
+  if (res.ok && !isJsonContentType(res)) {
+    useDirectRtdbFallback = true;
+    return true;
+  }
+  return false;
+}
+
+async function rtdbFetchJson(dbPath, method = 'GET', body = undefined, queryParams = null) {
+  const cleanPath = String(dbPath || '').replace(/^\/+/, '').replace(/\/+$/, '');
+  const base = cleanPath ? `${RTDB_BASE_URL}/${cleanPath}.json` : `${RTDB_BASE_URL}/.json`;
+  const qs = queryParams ? new URLSearchParams(queryParams).toString() : '';
+  const url = qs ? `${base}?${qs}` : base;
+
+  const opts = { method };
+  if (body !== undefined) {
+    opts.headers = { 'Content-Type': 'application/json' };
+    opts.body = JSON.stringify(body);
+  }
+  const res = await fetch(url, opts);
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Firebase RTDB ${method} ${dbPath} falhou (${res.status}): ${errText.slice(0, 180)}`);
+  }
+  const text = await res.text();
+  if (!text) return null;
+  return JSON.parse(text);
+}
+
+function rtdbStripPdf(c) {
+  const pdf = c.proposalPdf || c.proposalpdf || null;
+  const hasPdf = typeof pdf === 'string' && pdf.length > 50;
+  const record = { ...c };
+  delete record.proposalPdf;
+  delete record.proposalpdf;
+  record.hasProposalPdf = hasPdf || !!c.hasProposalPdf;
+  record.id = String(c.id || '');
+  record.number = String(c.number || '');
+  record.office = c.office || c.position || '';
+  record.position = c.position || record.office;
+  record.fullName = c.fullName || c.full_name || '';
+  record.full_name = record.fullName;
+  record.ballotName = c.ballotName || c.ballot_name || '';
+  record.ballot_name = record.ballotName;
+  record.state = c.state || c.stateId || 'Brookhaven';
+  record.stateId = String(c.stateId || record.state).toLowerCase();
+  record.city = c.city || c.cityId || 'ALL';
+  record.cityId = c.cityId || record.city || 'ALL';
+  record.status = String(c.status || 'pendente').toLowerCase();
+  return { record, pdf: hasPdf ? pdf : null };
+}
+
+async function rtdbResolveCandidateKey(idOrProtocol) {
+  const target = String(idOrProtocol || '').trim();
+  if (!target) return null;
+  const directKey = rtdbSanitizeKey(target);
+  try {
+    const check = await rtdbFetchJson(`candidates/${directKey}/id`, 'GET');
+    if (check !== null && check !== undefined) return directKey;
+  } catch (e) {}
+  try {
+    const all = await rtdbGetCandidates();
+    const found = all.find(c => String(c.id) === target || String(c.protocol) === target);
+    if (found && found.id) return rtdbSanitizeKey(found.id);
+  } catch (e) {}
+  return directKey;
+}
+
+async function rtdbGetElection() {
+  const data = await rtdbFetchJson('election', 'GET');
+  return data && typeof data === 'object' && data.electionDate ? data : null;
+}
+
+async function rtdbSaveElection(election) {
+  const payload = {
+    ...election,
+    updatedAt: election.updatedAt || new Date().toISOString()
+  };
+  await rtdbFetchJson('election', 'PUT', payload);
+  return payload;
+}
+
+async function rtdbGetParties() {
+  const data = await rtdbFetchJson('parties', 'GET');
+  if (!data) return [];
+  const list = Array.isArray(data) ? data.filter(Boolean) : Object.values(data).filter(Boolean);
+  return list.sort((a, b) => (Number(a.number) || 999) - (Number(b.number) || 999));
+}
+
+async function rtdbSaveParties(parties) {
+  const map = {};
+  parties.forEach((p, idx) => {
+    if (!p) return;
+    const rawId = p.id !== undefined && p.id !== null && String(p.id).trim() !== '' ? String(p.id) : `party_${idx + 1}`;
+    const key = rtdbSanitizeKey(rawId);
+    map[key] = { ...p, id: p.id !== undefined ? p.id : rawId };
+  });
+  await rtdbFetchJson('parties', 'PUT', map);
+  return true;
+}
+
+async function rtdbGetCandidates() {
+  const data = await rtdbFetchJson('candidates', 'GET');
+  if (!data) return [];
+  const list = Array.isArray(data) ? data.filter(Boolean) : Object.values(data).filter(Boolean);
+  return list
+    .filter(c => !isSystemRecord(c))
+    .map(c => ({
+      ...c,
+      id: String(c.id || ''),
+      number: String(c.number || ''),
+      status: String(c.status || 'pendente').toLowerCase(),
+      hasProposalPdf: c.hasProposalPdf !== false
+    }))
+    .sort((a, b) => new Date(b.updatedAt || b.createdAt || 0).getTime() - new Date(a.updatedAt || a.createdAt || 0).getTime());
+}
+
+async function rtdbGetCandidatePdf(idOrProtocol) {
+  const target = String(idOrProtocol || '').trim();
+  if (!target) return null;
+  const directKey = rtdbSanitizeKey(target);
+  const direct = await rtdbFetchJson(`candidatePdfs/${directKey}`, 'GET').catch(() => null);
+  if (direct && typeof direct === 'object' && direct.proposalPdf && direct.proposalPdf.length > 50) return direct.proposalPdf;
+  if (typeof direct === 'string' && direct.length > 50) return direct;
+  const resolvedKey = await rtdbResolveCandidateKey(target);
+  if (resolvedKey && resolvedKey !== directKey) {
+    const resolved = await rtdbFetchJson(`candidatePdfs/${resolvedKey}`, 'GET').catch(() => null);
+    if (resolved && typeof resolved === 'object' && resolved.proposalPdf && resolved.proposalPdf.length > 50) return resolved.proposalPdf;
+  }
+  return null;
+}
+
+async function rtdbSaveCandidate(cand) {
+  const key = rtdbSanitizeKey(cand.id);
+  const { record, pdf } = rtdbStripPdf(cand);
+  record.id = String(cand.id);
+  record.updatedAt = new Date().toISOString();
+  if (!record.createdAt) record.createdAt = record.updatedAt;
+  await rtdbFetchJson(`candidates/${key}`, 'PUT', record);
+  if (pdf) {
+    await rtdbFetchJson(`candidatePdfs/${key}`, 'PUT', {
+      proposalPdf: pdf,
+      ballotName: record.ballotName || '',
+      protocol: record.protocol || '',
+      updatedAt: record.updatedAt
+    });
+  }
+  return record;
+}
+
+async function rtdbUpdateCandidate(idOrProtocol, patch) {
+  const key = await rtdbResolveCandidateKey(idOrProtocol);
+  const pdf = patch.proposalPdf || patch.proposalpdf || null;
+  const cleanPatch = { ...patch, updatedAt: new Date().toISOString() };
+  delete cleanPatch.proposalPdf;
+  delete cleanPatch.proposalpdf;
+  if (typeof pdf === 'string' && pdf.length > 50) {
+    cleanPatch.hasProposalPdf = true;
+    await rtdbFetchJson(`candidatePdfs/${key}`, 'PUT', {
+      proposalPdf: pdf,
+      ballotName: cleanPatch.ballotName || '',
+      protocol: cleanPatch.protocol || '',
+      updatedAt: cleanPatch.updatedAt
+    });
+  }
+  await rtdbFetchJson(`candidates/${key}`, 'PATCH', cleanPatch);
+  return true;
+}
+
+async function rtdbUpdateCandidateStatus(idOrProtocol, status, reason, reviewer) {
+  const key = await rtdbResolveCandidateKey(idOrProtocol);
+  const validStatus = String(status || 'pendente').toLowerCase();
+  const patch = {
+    status: validStatus,
+    updatedAt: new Date().toISOString()
+  };
+  if (validStatus === 'pendente') {
+    patch.rejectionReason = null;
+    patch.judgedBy = null;
+    patch.judgedAt = null;
+    if (reason) patch.reopenReason = reason;
+    if (reviewer) patch.reopenedBy = reviewer;
+  } else {
+    if (reason !== undefined) patch.rejectionReason = reason || null;
+    if (reviewer !== undefined) patch.judgedBy = reviewer || null;
+    patch.judgedAt = patch.updatedAt;
+  }
+  await rtdbFetchJson(`candidates/${key}`, 'PATCH', patch);
+  return true;
+}
+
+async function rtdbDeleteCandidate(idOrProtocol) {
+  const key = await rtdbResolveCandidateKey(idOrProtocol);
+  await Promise.all([
+    rtdbFetchJson(`candidates/${key}`, 'DELETE'),
+    rtdbFetchJson(`candidatePdfs/${key}`, 'DELETE').catch(() => null)
+  ]);
+  return true;
+}
+
+async function rtdbPurgeCandidates() {
+  await Promise.all([
+    rtdbFetchJson('candidates', 'DELETE'),
+    rtdbFetchJson('candidatePdfs', 'DELETE').catch(() => null)
+  ]);
+  return true;
+}
+
+async function rtdbSaveAuditLog(entry) {
+  if (!entry) return false;
+  const id = rtdbSanitizeKey(entry.id || `audit_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  await rtdbFetchJson(`auditLogs/${id}`, 'PUT', {
+    ...entry,
+    id,
+    createdAt: entry.createdAt || entry.timestamp || new Date().toISOString()
+  }).catch(() => null);
+  return true;
+}
+
+async function rtdbGetHealth() {
+  const started = Date.now();
+  const [election, partyKeys, candKeys] = await Promise.all([
+    rtdbFetchJson('election', 'GET'),
+    rtdbFetchJson('parties', 'GET', undefined, { shallow: 'true' }),
+    rtdbFetchJson('candidates', 'GET', undefined, { shallow: 'true' })
+  ]);
+  return {
+    ok: true,
+    status: 'online',
+    provider: 'Firebase Realtime Database (direto)',
+    projectId: FIREBASE_CONFIG.projectId,
+    databaseURL: RTDB_BASE_URL,
+    latencyMs: Date.now() - started,
+    candidatesCount: candKeys ? Object.keys(candKeys).length : 0,
+    partiesCount: partyKeys ? Object.keys(partyKeys).length : 0,
+    election: election || null,
+    serverTime: new Date().toISOString()
+  };
+}
+
+// ========================================================
 // SISTEMA CRIPTOGRÁFICO DE CREDENCIAIS ELEITORAIS (TSE & TREs)
 // ========================================================
 const CRYPTO_SALT = "BK_JUSTICA_ELEITORAL_2026_SIGILO_TSE";
@@ -801,11 +1067,21 @@ function saveAuditLog(entry) {
     localStorage.setItem('brookasil_audit_logs', JSON.stringify(currentLogs));
   } catch (e) {}
   renderAuditLogs(currentLogs);
-  fetch('/api/audit-logs', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(fullEntry)
-  }).catch(() => {});
+  if (useDirectRtdbFallback) {
+    rtdbSaveAuditLog(fullEntry).catch(() => {});
+  } else {
+    fetch('/api/audit-logs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(fullEntry)
+    }).then(res => {
+      if (shouldFallbackToDirectRtdb(res)) {
+        rtdbSaveAuditLog(fullEntry).catch(() => {});
+      }
+    }).catch(() => {
+      rtdbSaveAuditLog(fullEntry).catch(() => {});
+    });
+  }
   return fullEntry;
 }
 
@@ -826,44 +1102,68 @@ async function extractResponseError(res, fallbackMsg) {
 
 async function saveElectionToSupabase(election) {
   if (!election) return { ok: false, error: 'Dados da eleição ausentes.' };
-  try {
-    const res = await fetch('/api/election', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(election)
-    });
-    if (res.ok) {
-      const data = await res.json().catch(() => ({}));
-      console.log('[Firebase RTDB] Eleição e datas sincronizadas com sucesso!');
-      return { ok: true, election: data.election || election };
+  if (!useDirectRtdbFallback) {
+    try {
+      const res = await fetch('/api/election', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(election)
+      });
+      if (res.ok && isJsonContentType(res)) {
+        const data = await res.json().catch(() => ({}));
+        console.log('[Firebase RTDB] Eleição e datas sincronizadas com sucesso!');
+        return { ok: true, election: data.election || election };
+      }
+      if (!shouldFallbackToDirectRtdb(res)) {
+        const errorMsg = await extractResponseError(res, 'O servidor não confirmou o salvamento da eleição');
+        console.warn('[Firebase RTDB] Falha ao sincronizar eleição:', errorMsg);
+        return { ok: false, status: res.status, error: errorMsg };
+      }
+      console.warn(`[Firebase RTDB] /api/election respondeu HTTP ${res.status}; salvando diretamente no Firebase RTDB.`);
+    } catch (err) {
+      console.warn('[Firebase RTDB] Erro de rede em /api/election; tentando direto no Firebase RTDB:', err);
     }
-    const errorMsg = await extractResponseError(res, 'O servidor não confirmou o salvamento da eleição');
-    console.warn('[Firebase RTDB] Falha ao sincronizar eleição:', errorMsg);
-    return { ok: false, status: res.status, error: errorMsg };
-  } catch (err) {
-    console.warn('[Firebase RTDB] Erro ao sincronizar eleição:', err);
-    return { ok: false, error: err?.message || 'Erro de rede ao salvar eleição' };
+  }
+  try {
+    const saved = await rtdbSaveElection(election);
+    console.log('[Firebase RTDB] Eleição salva diretamente no Firebase RTDB!');
+    return { ok: true, election: saved };
+  } catch (rtdbErr) {
+    console.warn('[Firebase RTDB] Falha ao salvar eleição direto no Firebase:', rtdbErr);
+    return { ok: false, error: rtdbErr?.message || 'Erro ao salvar eleição no Firebase RTDB' };
   }
 }
 
 async function savePartiesToSupabase(parties) {
   if (!parties || !Array.isArray(parties)) return { ok: false, error: 'Lista de partidos inválida.' };
-  try {
-    const res = await fetch('/api/parties', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ parties })
-    });
-    if (res.ok) {
-      console.log(`[Firebase RTDB] ${parties.length} partidos sincronizados com sucesso!`);
-      return { ok: true };
+  if (!useDirectRtdbFallback) {
+    try {
+      const res = await fetch('/api/parties', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ parties })
+      });
+      if (res.ok && isJsonContentType(res)) {
+        console.log(`[Firebase RTDB] ${parties.length} partidos sincronizados com sucesso!`);
+        return { ok: true };
+      }
+      if (!shouldFallbackToDirectRtdb(res)) {
+        const errorMsg = await extractResponseError(res, 'O servidor não confirmou o salvamento dos partidos');
+        console.warn('[Firebase RTDB] Falha ao sincronizar partidos:', errorMsg);
+        return { ok: false, status: res.status, error: errorMsg };
+      }
+      console.warn(`[Firebase RTDB] /api/parties respondeu HTTP ${res.status}; salvando diretamente no Firebase RTDB.`);
+    } catch (err) {
+      console.warn('[Firebase RTDB] Erro de rede em /api/parties; tentando direto no Firebase RTDB:', err);
     }
-    const errorMsg = await extractResponseError(res, 'O servidor não confirmou o salvamento dos partidos');
-    console.warn('[Firebase RTDB] Falha ao sincronizar partidos:', errorMsg);
-    return { ok: false, status: res.status, error: errorMsg };
-  } catch (err) {
-    console.warn('[Firebase RTDB] Erro ao sincronizar partidos:', err);
-    return { ok: false, error: err?.message || 'Erro de rede ao salvar partidos' };
+  }
+  try {
+    await rtdbSaveParties(parties);
+    console.log(`[Firebase RTDB] ${parties.length} partidos salvos diretamente no Firebase RTDB!`);
+    return { ok: true };
+  } catch (rtdbErr) {
+    console.warn('[Firebase RTDB] Falha ao salvar partidos direto no Firebase:', rtdbErr);
+    return { ok: false, error: rtdbErr?.message || 'Erro ao salvar partidos no Firebase RTDB' };
   }
 }
 
@@ -871,50 +1171,64 @@ async function bootstrapApplicationData() {
   // 1. Carrega os candidatos diretamente do Firebase Realtime Database via backend Express
   // (inclui lista vazia [] quando todas as candidaturas foram apagadas)
   let candidatesLoadedFromServer = false;
-  try {
-    const srvRes = await fetch('/api/candidacies');
-    if (srvRes.ok) {
-      const srvData = await srvRes.json();
-      const candArray = Array.isArray(srvData) ? srvData : (Array.isArray(srvData.candidacies) ? srvData.candidacies : []);
-      candidaciesList = candArray.filter(c => !isSystemRecord(c)).map(c => ({
-        ...c,
-        id: String(c.id),
-        fullName: c.fullName || c.full_name || '',
-        ballotName: c.ballotName || c.ballot_name || '',
-        number: String(c.number || ''),
-        office: c.office || c.position || '',
-        partyId: c.partyId || c.partyid || '',
-        partyAcronym: c.partyAcronym || c.partyacronym || '',
-        partyName: c.partyName || c.partyname || '',
-        partyNumber: c.partyNumber || c.partynumber || '',
-        partyColor: c.partyColor || c.party?.color || '#2563eb',
-        stateId: c.stateId || c.state || 'brookhaven',
-        state: c.state || c.stateId || 'brookhaven',
-        cityId: c.cityId || c.city || 'ALL',
-        city: c.city || c.cityId || 'ALL',
-        status: (c.status || 'pendente').toLowerCase(),
-        photo: c.photo || '',
-        hasProposalPdf: c.hasProposalPdf !== false,
-        proposalPdf: c.proposalPdf || null,
-        proposalsText: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym),
-        proposals: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym),
-        tiktok: c.tiktok || '',
-        viceName: c.viceName || c.vicename || ''
-      }));
-      candidatesLoadedFromServer = true;
-      console.log(`[Firebase RTDB] ${candidaciesList.length} candidaturas sincronizadas.`);
-      try {
-        localStorage.setItem('brookasil_candidacies', JSON.stringify(candidaciesList));
-      } catch (e) {}
-      updateGlobalStats();
-      renderConfirmedCandidates();
-      if (currentUser) {
-        renderAdminCandidacies();
-        updateAdminCharts();
+  let loadedCandArray = null;
+  if (!useDirectRtdbFallback) {
+    try {
+      const srvRes = await fetch('/api/candidacies');
+      if (srvRes.ok && isJsonContentType(srvRes)) {
+        const srvData = await srvRes.json();
+        loadedCandArray = Array.isArray(srvData) ? srvData : (Array.isArray(srvData.candidacies) ? srvData.candidacies : []);
+      } else if (!shouldFallbackToDirectRtdb(srvRes)) {
+        console.warn('[Firebase RTDB] /api/candidacies status:', srvRes.status);
       }
+    } catch (e) {
+      console.warn('[Firebase RTDB] Fetch inicial de candidaturas:', e);
     }
-  } catch (e) {
-    console.warn('[Firebase RTDB] Fetch inicial de candidaturas:', e);
+  }
+  if (loadedCandArray === null) {
+    try {
+      loadedCandArray = await rtdbGetCandidates();
+    } catch (rtdbErr) {
+      console.warn('[Firebase RTDB] Leitura direta de candidaturas falhou:', rtdbErr);
+    }
+  }
+  if (loadedCandArray !== null) {
+    candidaciesList = loadedCandArray.filter(c => !isSystemRecord(c)).map(c => ({
+      ...c,
+      id: String(c.id),
+      fullName: c.fullName || c.full_name || '',
+      ballotName: c.ballotName || c.ballot_name || '',
+      number: String(c.number || ''),
+      office: c.office || c.position || '',
+      partyId: c.partyId || c.partyid || '',
+      partyAcronym: c.partyAcronym || c.partyacronym || '',
+      partyName: c.partyName || c.partyname || '',
+      partyNumber: c.partyNumber || c.partynumber || '',
+      partyColor: c.partyColor || c.party?.color || '#2563eb',
+      stateId: c.stateId || c.state || 'brookhaven',
+      state: c.state || c.stateId || 'brookhaven',
+      cityId: c.cityId || c.city || 'ALL',
+      city: c.city || c.cityId || 'ALL',
+      status: (c.status || 'pendente').toLowerCase(),
+      photo: c.photo || '',
+      hasProposalPdf: c.hasProposalPdf !== false,
+      proposalPdf: c.proposalPdf || null,
+      proposalsText: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym),
+      proposals: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym),
+      tiktok: c.tiktok || '',
+      viceName: c.viceName || c.vicename || ''
+    }));
+    candidatesLoadedFromServer = true;
+    console.log(`[Firebase RTDB] ${candidaciesList.length} candidaturas sincronizadas.`);
+    try {
+      localStorage.setItem('brookasil_candidacies', JSON.stringify(candidaciesList));
+    } catch (e) {}
+    updateGlobalStats();
+    renderConfirmedCandidates();
+    if (currentUser) {
+      renderAdminCandidacies();
+      updateAdminCharts();
+    }
   }
 
   // Fallback de cache local SOMENTE se o servidor não respondeu
@@ -940,21 +1254,40 @@ async function bootstrapApplicationData() {
   // 2. Inicializa Eleição e Datas Oficiais (Sincronizado com Firebase RTDB)
   try {
     let electionLoaded = false;
-    try {
-      const resp = await fetch('/api/election');
-      if (resp.ok) {
-        const json = await resp.json();
-        if (json && json.election && json.election.electionDate) {
-          currentElection = json.election;
+    if (!useDirectRtdbFallback) {
+      try {
+        const resp = await fetch('/api/election');
+        if (resp.ok && isJsonContentType(resp)) {
+          const json = await resp.json();
+          if (json && json.election && json.election.electionDate) {
+            currentElection = json.election;
+            electionLoaded = true;
+            console.log('[Firebase RTDB] Eleição e datas carregadas do banco:', currentElection.electionDate);
+            try {
+              localStorage.setItem('brookasil_election', JSON.stringify(currentElection));
+            } catch (e) {}
+          }
+        } else {
+          shouldFallbackToDirectRtdb(resp);
+        }
+      } catch (apiErr) {
+        console.warn('[Firebase RTDB] Erro ao carregar eleição:', apiErr);
+      }
+    }
+    if (!electionLoaded) {
+      try {
+        const directElec = await rtdbGetElection();
+        if (directElec && directElec.electionDate) {
+          currentElection = directElec;
           electionLoaded = true;
-          console.log('[Firebase RTDB] Eleição e datas carregadas do banco:', currentElection.electionDate);
+          console.log('[Firebase RTDB] Eleição carregada diretamente do Firebase RTDB:', currentElection.electionDate);
           try {
             localStorage.setItem('brookasil_election', JSON.stringify(currentElection));
           } catch (e) {}
         }
+      } catch (rtdbErr) {
+        console.warn('[Firebase RTDB] Erro ao carregar eleição direto:', rtdbErr);
       }
-    } catch (apiErr) {
-      console.warn('[Firebase RTDB] Erro ao carregar eleição:', apiErr);
     }
 
     if (!electionLoaded) {
@@ -994,21 +1327,40 @@ async function bootstrapApplicationData() {
   // 3. Inicializa Partidos Oficiais (Sincronizado com Firebase RTDB)
   try {
     let partiesLoaded = false;
-    try {
-      const srvRes = await fetch('/api/parties');
-      if (srvRes.ok) {
-        const srvData = await srvRes.json();
-        if (srvData && Array.isArray(srvData.parties) && srvData.parties.length > 0) {
-          partiesList = srvData.parties.map((p, idx) => normalizePartyObject(p, idx));
+    if (!useDirectRtdbFallback) {
+      try {
+        const srvRes = await fetch('/api/parties');
+        if (srvRes.ok && isJsonContentType(srvRes)) {
+          const srvData = await srvRes.json();
+          if (srvData && Array.isArray(srvData.parties) && srvData.parties.length > 0) {
+            partiesList = srvData.parties.map((p, idx) => normalizePartyObject(p, idx));
+            partiesLoaded = true;
+            console.log(`[Firebase RTDB] ${partiesList.length} partidos carregados com sucesso!`);
+            try {
+              localStorage.setItem('brookasil_parties', JSON.stringify(partiesList));
+            } catch (e) {}
+          }
+        } else {
+          shouldFallbackToDirectRtdb(srvRes);
+        }
+      } catch (srvErr) {
+        console.warn('[Firebase RTDB] Erro ao carregar partidos:', srvErr);
+      }
+    }
+    if (!partiesLoaded) {
+      try {
+        const directParties = await rtdbGetParties();
+        if (directParties && directParties.length > 0) {
+          partiesList = directParties.map((p, idx) => normalizePartyObject(p, idx));
           partiesLoaded = true;
-          console.log(`[Firebase RTDB] ${partiesList.length} partidos carregados com sucesso!`);
+          console.log(`[Firebase RTDB] ${partiesList.length} partidos carregados diretamente do Firebase RTDB!`);
           try {
             localStorage.setItem('brookasil_parties', JSON.stringify(partiesList));
           } catch (e) {}
         }
+      } catch (rtdbErr) {
+        console.warn('[Firebase RTDB] Erro ao carregar partidos direto:', rtdbErr);
       }
-    } catch (srvErr) {
-      console.warn('[Firebase RTDB] Erro ao carregar partidos:', srvErr);
     }
 
     if (!partiesLoaded) {
@@ -1062,11 +1414,22 @@ async function syncCandidatesToSupabase(isManual = false) {
   }
 
   try {
-    const resp = await fetch('/api/firebase/health');
-    if (!resp.ok) {
-      throw new Error(`Status ${resp.status} ao verificar Firebase Realtime Database`);
+    let health = null;
+    if (!useDirectRtdbFallback) {
+      try {
+        const resp = await fetch('/api/firebase/health');
+        if (resp.ok && isJsonContentType(resp)) {
+          health = await resp.json();
+        } else if (!shouldFallbackToDirectRtdb(resp)) {
+          throw new Error(`Status ${resp.status} ao verificar Firebase Realtime Database`);
+        }
+      } catch (apiErr) {
+        if (!health) console.warn('[Firebase RTDB Sync] Tentando verificação direta:', apiErr);
+      }
     }
-    const health = await resp.json();
+    if (!health) {
+      health = await rtdbGetHealth();
+    }
     if (!health.ok) {
       throw new Error(health.error || 'Banco de dados indisponível');
     }
@@ -2423,29 +2786,51 @@ async function handleCandidacySubmit(e) {
     let finalKey = 'cand_' + Date.now() + '_' + Math.random().toString(36).substring(2, 7);
     const savedCand = { id: finalKey, ...candidateData, hasProposalPdf: true };
 
-    // Persistência no Firebase Realtime Database via Servidor (/api/candidacies)
+    // Persistência no Firebase Realtime Database (Servidor com fallback direto ao RTDB)
     try {
-      const srvRes = await fetch('/api/candidacies', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(savedCand)
-      });
-      if (srvRes.ok) {
-        const srvData = await srvRes.json().catch(() => null);
-        if (srvData && srvData.candidacy) {
-          if (srvData.candidacy.id) {
-            savedCand.id = String(srvData.candidacy.id);
-            finalKey = savedCand.id;
+      let savedViaApi = false;
+      if (!useDirectRtdbFallback) {
+        try {
+          const srvRes = await fetch('/api/candidacies', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(savedCand)
+          });
+          if (srvRes.ok && isJsonContentType(srvRes)) {
+            const srvData = await srvRes.json().catch(() => null);
+            if (srvData && srvData.candidacy) {
+              if (srvData.candidacy.id) {
+                savedCand.id = String(srvData.candidacy.id);
+                finalKey = savedCand.id;
+              }
+              if (srvData.candidacy.proposalPdf) {
+                savedCand.proposalPdf = srvData.candidacy.proposalPdf;
+                savedCand.hasProposalPdf = true;
+              }
+            }
+            savedViaApi = true;
+            console.log('[Candidatura] Gravada com sucesso no Firebase RTDB:', finalKey);
+          } else if (!shouldFallbackToDirectRtdb(srvRes)) {
+            throw new Error(await extractResponseError(srvRes, 'Erro ao salvar candidatura'));
           }
-          if (srvData.candidacy.proposalPdf) {
-            savedCand.proposalPdf = srvData.candidacy.proposalPdf;
-            savedCand.hasProposalPdf = true;
+        } catch (apiErr) {
+          if (!useDirectRtdbFallback && !String(apiErr?.message || '').includes('Failed to fetch')) {
+            throw apiErr;
           }
         }
-        console.log('[Candidatura] Gravada com sucesso no Firebase RTDB:', finalKey);
-      } else {
-        const errJson = await srvRes.json().catch(() => ({}));
-        throw new Error(errJson.error || `Servidor respondeu com status ${srvRes.status}`);
+      }
+      if (!savedViaApi) {
+        if ((!savedCand.proposalPdf || savedCand.proposalPdf.length < 50) && typeof generateClientProposalPdf === 'function') {
+          try {
+            const clientPdf = await generateClientProposalPdf(savedCand);
+            if (clientPdf) {
+              savedCand.proposalPdf = clientPdf;
+              savedCand.hasProposalPdf = true;
+            }
+          } catch (pdfErr) {}
+        }
+        await rtdbSaveCandidate(savedCand);
+        console.log('[Candidatura] Gravada diretamente no Firebase RTDB:', finalKey);
       }
     } catch (srvErr) {
       console.error('[Candidatura] Erro ao salvar no Firebase RTDB via servidor:', srvErr);
@@ -3094,30 +3479,42 @@ async function downloadOrViewPdf(candId) {
   if (!cand.proposalPdf) {
     showToast('info', 'Buscando documento oficial do candidato...');
     
-    // 1. Busca sob demanda via API do Firebase Realtime Database
-    try {
-      const srvRes = await fetch(`/api/candidacies/${encodeURIComponent(cand.id)}/pdf`);
-      if (srvRes.ok) {
-        const srvData = await srvRes.json();
-        if (srvData && srvData.proposalPdf) {
-          cand.proposalPdf = srvData.proposalPdf;
-          cand.hasProposalPdf = true;
-        }
-      }
-    } catch (se) {}
-
-    // 2. Se não encontrou pelo id, tenta pelo protocolo se disponível
-    if (!cand.proposalPdf && cand.protocol) {
+    // 1. Busca sob demanda via API do servidor ou diretamente no Firebase RTDB
+    if (!useDirectRtdbFallback) {
       try {
-        const srvProtRes = await fetch(`/api/candidacies/${encodeURIComponent(cand.protocol)}/pdf`);
-        if (srvProtRes.ok) {
-          const srvData = await srvProtRes.json();
+        const srvRes = await fetch(`/api/candidacies/${encodeURIComponent(cand.id)}/pdf`);
+        if (srvRes.ok && isJsonContentType(srvRes)) {
+          const srvData = await srvRes.json();
           if (srvData && srvData.proposalPdf) {
             cand.proposalPdf = srvData.proposalPdf;
             cand.hasProposalPdf = true;
           }
+        } else {
+          shouldFallbackToDirectRtdb(srvRes);
         }
-      } catch (pe) {}
+      } catch (se) {}
+
+      if (!cand.proposalPdf && cand.protocol && !useDirectRtdbFallback) {
+        try {
+          const srvProtRes = await fetch(`/api/candidacies/${encodeURIComponent(cand.protocol)}/pdf`);
+          if (srvProtRes.ok && isJsonContentType(srvProtRes)) {
+            const srvData = await srvProtRes.json();
+            if (srvData && srvData.proposalPdf) {
+              cand.proposalPdf = srvData.proposalPdf;
+              cand.hasProposalPdf = true;
+            }
+          }
+        } catch (pe) {}
+      }
+    }
+    if (!cand.proposalPdf) {
+      try {
+        const directPdf = await rtdbGetCandidatePdf(cand.id || cand.protocol);
+        if (directPdf) {
+          cand.proposalPdf = directPdf;
+          cand.hasProposalPdf = true;
+        }
+      } catch (dpErr) {}
     }
 
     // 4. Fallback Cliente Instantâneo: Se não tiver PDF ainda, gera na hora no navegador com PDFLib
@@ -6217,18 +6614,32 @@ async function executeJudgment(newStatus) {
         updatedAt: new Date().toISOString()
       };
 
-      // Atualização no Firebase Realtime Database via API do Servidor (POST compatível com proxies)
-      const reopenRes = await fetch(`/api/candidacies/${encodeURIComponent(c.id)}/status`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          status: 'pendente',
-          reason: reason || 'Processo reaberto',
-          reviewer: currentUser?.name || 'Magistrado'
-        })
-      });
-      if (!reopenRes.ok) {
-        throw new Error(await extractResponseError(reopenRes, 'Falha ao devolver processo para pendente'));
+      // Atualização no Firebase Realtime Database (API do Servidor com fallback direto)
+      let reopenedViaApi = false;
+      if (!useDirectRtdbFallback) {
+        try {
+          const reopenRes = await fetch(`/api/candidacies/${encodeURIComponent(c.id)}/status`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              status: 'pendente',
+              reason: reason || 'Processo reaberto',
+              reviewer: currentUser?.name || 'Magistrado'
+            })
+          });
+          if (reopenRes.ok && isJsonContentType(reopenRes)) {
+            reopenedViaApi = true;
+          } else if (!shouldFallbackToDirectRtdb(reopenRes)) {
+            throw new Error(await extractResponseError(reopenRes, 'Falha ao devolver processo para pendente'));
+          }
+        } catch (apiErr) {
+          if (!useDirectRtdbFallback && !String(apiErr?.message || '').includes('Failed to fetch')) {
+            throw apiErr;
+          }
+        }
+      }
+      if (!reopenedViaApi) {
+        await rtdbUpdateCandidateStatus(c.id, 'pendente', reason || 'Processo reaberto', currentUser?.name || 'Magistrado');
       }
 
       // Atualiza na memória local
@@ -6295,18 +6706,32 @@ async function executeJudgment(newStatus) {
     const actingCourt = currentUser.role === 'tse' ? 'Tribunal Superior Eleitoral (TSE)' : compInfo.courtName;
 
     if (newStatus === 'excluida') {
-      // 1. Exclusão no Firebase Realtime Database via API do Servidor (POST compatível com proxies)
-      const delRes = await fetch(`/api/candidacies/${encodeURIComponent(c.id)}/delete`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-role': 'tse',
-          'x-admin-user': String(currentUser.login || 'tse')
-        },
-        body: JSON.stringify({ adminUser: currentUser.login || 'tse', adminRole: 'tse' })
-      });
-      if (!delRes.ok) {
-        throw new Error(await extractResponseError(delRes, 'Falha ao excluir no Firebase RTDB'));
+      // 1. Exclusão no Firebase Realtime Database (API do Servidor com fallback direto)
+      let deletedViaApi = false;
+      if (!useDirectRtdbFallback) {
+        try {
+          const delRes = await fetch(`/api/candidacies/${encodeURIComponent(c.id)}/delete`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-admin-role': 'tse',
+              'x-admin-user': String(currentUser.login || 'tse')
+            },
+            body: JSON.stringify({ adminUser: currentUser.login || 'tse', adminRole: 'tse' })
+          });
+          if (delRes.ok && isJsonContentType(delRes)) {
+            deletedViaApi = true;
+          } else if (!shouldFallbackToDirectRtdb(delRes)) {
+            throw new Error(await extractResponseError(delRes, 'Falha ao excluir no Firebase RTDB'));
+          }
+        } catch (apiErr) {
+          if (!useDirectRtdbFallback && !String(apiErr?.message || '').includes('Failed to fetch')) {
+            throw apiErr;
+          }
+        }
+      }
+      if (!deletedViaApi) {
+        await rtdbDeleteCandidate(c.id);
       }
 
       // 3. Libera número no registro de urnas
@@ -6372,18 +6797,32 @@ async function executeJudgment(newStatus) {
       candidaciesList[localIdx] = { ...candidaciesList[localIdx], ...updates };
     }
 
-    // 2. Atualização no Firebase Realtime Database via API do Servidor (POST compatível com proxies)
-    const statusRes = await fetch(`/api/candidacies/${encodeURIComponent(c.id)}/status`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        status: newStatus,
-        reason: effectiveReason,
-        reviewer: currentUser?.name || 'Magistrado'
-      })
-    });
-    if (!statusRes.ok) {
-      throw new Error(await extractResponseError(statusRes, 'Falha ao gravar julgamento'));
+    // 2. Atualização no Firebase Realtime Database (API do Servidor com fallback direto)
+    let statusViaApi = false;
+    if (!useDirectRtdbFallback) {
+      try {
+        const statusRes = await fetch(`/api/candidacies/${encodeURIComponent(c.id)}/status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            status: newStatus,
+            reason: effectiveReason,
+            reviewer: currentUser?.name || 'Magistrado'
+          })
+        });
+        if (statusRes.ok && isJsonContentType(statusRes)) {
+          statusViaApi = true;
+        } else if (!shouldFallbackToDirectRtdb(statusRes)) {
+          throw new Error(await extractResponseError(statusRes, 'Falha ao gravar julgamento'));
+        }
+      } catch (apiErr) {
+        if (!useDirectRtdbFallback && !String(apiErr?.message || '').includes('Failed to fetch')) {
+          throw apiErr;
+        }
+      }
+    }
+    if (!statusViaApi) {
+      await rtdbUpdateCandidateStatus(c.id, newStatus, effectiveReason, currentUser?.name || 'Magistrado');
     }
 
     // 3. Registra Log Imutável de Auditoria
@@ -6649,14 +7088,28 @@ async function handleTseEditCandidateSubmit(e) {
   };
 
   try {
-    // 1. Atualiza no Firebase Realtime Database via API do Servidor (POST compatível com proxies)
-    const editRes = await fetch(`/api/candidacies/${encodeURIComponent(candId)}/update`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updatedCandidate)
-    });
-    if (!editRes.ok) {
-      throw new Error(await extractResponseError(editRes, 'Falha ao retificar candidatura no Firebase RTDB'));
+    // 1. Atualiza no Firebase Realtime Database (API do Servidor com fallback direto)
+    let editedViaApi = false;
+    if (!useDirectRtdbFallback) {
+      try {
+        const editRes = await fetch(`/api/candidacies/${encodeURIComponent(candId)}/update`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(updatedCandidate)
+        });
+        if (editRes.ok && isJsonContentType(editRes)) {
+          editedViaApi = true;
+        } else if (!shouldFallbackToDirectRtdb(editRes)) {
+          throw new Error(await extractResponseError(editRes, 'Falha ao retificar candidatura no Firebase RTDB'));
+        }
+      } catch (apiErr) {
+        if (!useDirectRtdbFallback && !String(apiErr?.message || '').includes('Failed to fetch')) {
+          throw apiErr;
+        }
+      }
+    }
+    if (!editedViaApi) {
+      await rtdbUpdateCandidate(candId, updatedCandidate);
     }
 
     // 2. Grava log imutável de auditoria no TSE
@@ -6781,21 +7234,35 @@ async function confirmTseDeleteSingle() {
   }
 
   try {
-    // 1. Exclusão no Firebase Realtime Database via API do Servidor (POST compatível com proxies)
-    const delRes = await fetch(`/api/candidacies/${encodeURIComponent(candId)}/delete`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-admin-role': 'tse',
-        'x-admin-user': String(currentUser.login || currentUser.name || 'tse')
-      },
-      body: JSON.stringify({
-        adminUser: currentUser.login || currentUser.name || 'tse',
-        adminRole: 'tse'
-      })
-    });
-    if (!delRes.ok) {
-      throw new Error(await extractResponseError(delRes, 'Falha ao excluir no Firebase RTDB'));
+    // 1. Exclusão no Firebase Realtime Database (API do Servidor com fallback direto)
+    let deletedViaApi = false;
+    if (!useDirectRtdbFallback) {
+      try {
+        const delRes = await fetch(`/api/candidacies/${encodeURIComponent(candId)}/delete`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-admin-role': 'tse',
+            'x-admin-user': String(currentUser.login || currentUser.name || 'tse')
+          },
+          body: JSON.stringify({
+            adminUser: currentUser.login || currentUser.name || 'tse',
+            adminRole: 'tse'
+          })
+        });
+        if (delRes.ok && isJsonContentType(delRes)) {
+          deletedViaApi = true;
+        } else if (!shouldFallbackToDirectRtdb(delRes)) {
+          throw new Error(await extractResponseError(delRes, 'Falha ao excluir no Firebase RTDB'));
+        }
+      } catch (apiErr) {
+        if (!useDirectRtdbFallback && !String(apiErr?.message || '').includes('Failed to fetch')) {
+          throw apiErr;
+        }
+      }
+    }
+    if (!deletedViaApi) {
+      await rtdbDeleteCandidate(candId);
     }
 
     // 3. Liberação de reserva de número no localStorage
@@ -6893,22 +7360,36 @@ function handleTsePurgeChallengeInput(val) {
 async function executePurgeAllCandidaciesInternal() {
   const previousTotal = candidaciesList.length;
 
-  // 1. Purge no Firebase Realtime Database via Servidor Backend API
-  const purgeRes = await fetch('/api/candidacies/purge', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-admin-role': 'tse',
-      'x-admin-user': String(currentUser?.login || 'tse')
-    },
-    body: JSON.stringify({
-      adminUser: currentUser?.login || 'tse',
-      adminRole: 'tse',
-      reason: 'Purga geral do pleito para troca de eleição'
-    })
-  });
-  if (!purgeRes.ok) {
-    throw new Error(await extractResponseError(purgeRes, 'Erro ao purgar candidaturas no Firebase RTDB'));
+  // 1. Purge no Firebase Realtime Database (API do Servidor com fallback direto)
+  let purgedViaApi = false;
+  if (!useDirectRtdbFallback) {
+    try {
+      const purgeRes = await fetch('/api/candidacies/purge', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-role': 'tse',
+          'x-admin-user': String(currentUser?.login || 'tse')
+        },
+        body: JSON.stringify({
+          adminUser: currentUser?.login || 'tse',
+          adminRole: 'tse',
+          reason: 'Purga geral do pleito para troca de eleição'
+        })
+      });
+      if (purgeRes.ok && isJsonContentType(purgeRes)) {
+        purgedViaApi = true;
+      } else if (!shouldFallbackToDirectRtdb(purgeRes)) {
+        throw new Error(await extractResponseError(purgeRes, 'Erro ao purgar candidaturas no Firebase RTDB'));
+      }
+    } catch (apiErr) {
+      if (!useDirectRtdbFallback && !String(apiErr?.message || '').includes('Failed to fetch')) {
+        throw apiErr;
+      }
+    }
+  }
+  if (!purgedViaApi) {
+    await rtdbPurgeCandidates();
   }
 
   // 3. Limpeza das reservas de números no localStorage
@@ -7114,27 +7595,38 @@ async function refreshAdminData(silent = false) {
 
   let cloudCandidates = null;
 
-  // 1. Consulta ao Firebase Realtime Database via backend Express
-  // (manual força leitura nova; polling silencioso usa cache curto para evitar excesso de requisições)
+  // 1. Consulta ao Firebase Realtime Database (Servidor com fallback direto ao RTDB)
   try {
-    const url = silent ? '/api/candidacies' : '/api/candidacies?fresh=1';
-    const srvRes = await fetch(url);
-    if (srvRes.status === 429) {
-      adminPollBackoffUntil = Date.now() + 120000;
-      console.warn('[Sync] Limite de requisições atingido (429). Pausando sincronização automática por 2 minutos.');
-      return;
+    let candArray = null;
+    if (!useDirectRtdbFallback) {
+      try {
+        const url = silent ? '/api/candidacies' : '/api/candidacies?fresh=1';
+        const srvRes = await fetch(url);
+        if (srvRes.status === 429) {
+          adminPollBackoffUntil = Date.now() + 120000;
+          console.warn('[Sync] Limite de requisições atingido (429). Pausando sincronização automática por 2 minutos.');
+          return;
+        }
+        if (srvRes.ok && isJsonContentType(srvRes)) {
+          const srvData = await srvRes.json();
+          candArray = Array.isArray(srvData) ? srvData : (Array.isArray(srvData.candidacies) ? srvData.candidacies : []);
+        } else {
+          shouldFallbackToDirectRtdb(srvRes);
+        }
+      } catch (apiErr) {
+        console.warn('[Sync] Erro na API, tentando direto no Firebase RTDB:', apiErr);
+      }
     }
-    if (srvRes.ok) {
-      const srvData = await srvRes.json();
-      const candArray = Array.isArray(srvData) ? srvData : (Array.isArray(srvData.candidacies) ? srvData.candidacies : []);
-      cloudCandidates = candArray.filter(c => !isSystemRecord(c)).map(c => ({
-        ...c,
-        id: String(c.id),
-        hasProposalPdf: c.hasProposalPdf !== false,
-        proposalsText: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym),
-        proposals: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym)
-      }));
+    if (candArray === null) {
+      candArray = await rtdbGetCandidates();
     }
+    cloudCandidates = candArray.filter(c => !isSystemRecord(c)).map(c => ({
+      ...c,
+      id: String(c.id),
+      hasProposalPdf: c.hasProposalPdf !== false,
+      proposalsText: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym),
+      proposals: c.proposalsText || c.proposals || getDefaultProposals(c.office, c.ballotName, c.partyAcronym)
+    }));
   } catch (e) {
     console.warn('[Sync Firebase RTDB] Falha na consulta:', e);
   } finally {
@@ -7808,15 +8300,28 @@ async function handleCourtRegisterSubmit(e) {
   }
 
   try {
-    // Sincroniza com o Firebase Realtime Database via API do servidor primeiro
-    const regRes = await fetch('/api/candidacies', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newCand)
-    });
-    if (!regRes.ok) {
-      const errData = await regRes.json().catch(() => ({}));
-      throw new Error(errData.error || `Erro HTTP ${regRes.status} ao registrar no Firebase RTDB`);
+    // Sincroniza com o Firebase Realtime Database (API do servidor com fallback direto)
+    let savedViaApi = false;
+    if (!useDirectRtdbFallback) {
+      try {
+        const regRes = await fetch('/api/candidacies', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(newCand)
+        });
+        if (regRes.ok && isJsonContentType(regRes)) {
+          savedViaApi = true;
+        } else if (!shouldFallbackToDirectRtdb(regRes)) {
+          throw new Error(await extractResponseError(regRes, 'Erro ao registrar no Firebase RTDB'));
+        }
+      } catch (apiErr) {
+        if (!useDirectRtdbFallback && !String(apiErr?.message || '').includes('Failed to fetch')) {
+          throw apiErr;
+        }
+      }
+    }
+    if (!savedViaApi) {
+      await rtdbSaveCandidate(newCand);
     }
 
     candidaciesList.unshift(newCand);
@@ -7909,12 +8414,22 @@ window.testFirebaseConnection = window.diagnosticoFirebase = window.testNeonConn
   console.log(`%cProjeto: ${FIREBASE_CONFIG.projectId} | URL: ${FIREBASE_CONFIG.databaseURL}`, styles.info);
 
   try {
-    const resp = await fetch('/api/firebase/health');
-    if (!resp.ok) {
-      throw new Error(`Status ${resp.status} na API do Firebase RTDB`);
+    let health = null;
+    if (!useDirectRtdbFallback) {
+      try {
+        const resp = await fetch('/api/firebase/health');
+        if (resp.ok && isJsonContentType(resp)) {
+          health = await resp.json();
+        } else if (!shouldFallbackToDirectRtdb(resp)) {
+          throw new Error(`Status ${resp.status} na API do Firebase RTDB`);
+        }
+      } catch (apiErr) {
+        console.warn('[Diagnostico] Usando verificação direta no Firebase RTDB:', apiErr);
+      }
     }
-
-    const health = await resp.json();
+    if (!health) {
+      health = await rtdbGetHealth();
+    }
     if (!health.ok) {
       throw new Error(health.error || 'Falha reportada pelo Firebase RTDB');
     }
