@@ -1831,7 +1831,7 @@
             <span>Identificador / Usuário</span>
             <span class="text-[10px] text-slate-400 font-normal">Opcional se souber a senha</span>
           </label>
-          <input type="text" id="login-username" value="" autocomplete="username" placeholder="Identificador oficial ou deixe em branco" class="w-full bg-brand-navy border border-brand-border rounded-xl px-3.5 py-3 sm:py-2.5 text-white text-xs focus:border-brand-gold outline-none min-h-[44px]">
+          <input type="text" id="login-username" value="" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Identificador oficial ou deixe em branco" class="w-full bg-brand-navy border border-brand-border rounded-xl px-3.5 py-3 sm:py-2.5 text-white text-xs focus:border-brand-gold outline-none min-h-[44px]">
         </div>
 
         <div>
@@ -1840,7 +1840,7 @@
             <span class="text-[10px] text-brand-gold font-mono font-normal">Senha do TRE ou Senha do TSE</span>
           </label>
           <div class="relative">
-            <input type="password" id="login-password" autocomplete="current-password" placeholder="Digite a senha do tribunal ou do TSE" class="w-full bg-brand-navy border border-brand-border rounded-xl px-3.5 py-3 sm:py-2.5 text-white text-xs focus:border-brand-gold outline-none pr-11 min-h-[44px]">
+            <input type="password" id="login-password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Digite a senha do tribunal ou do TSE" class="w-full bg-brand-navy border border-brand-border rounded-xl px-3.5 py-3 sm:py-2.5 text-white text-xs focus:border-brand-gold outline-none pr-11 min-h-[44px]">
             <button type="button" onclick="togglePasswordVisibility('login-password', this)" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white p-2 min-h-[40px] min-w-[40px] flex items-center justify-center" title="Mostrar/ocultar senha">
               <i data-lucide="eye" class="w-4 h-4"></i>
             </button>
@@ -3009,6 +3009,6 @@
   <div id="toast-container" class="fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-[110] flex flex-col gap-2 pointer-events-none"></div>
 
   <!-- Companion JavaScript Engine -->
-  <script src="./app.js?v=20261231_firebase_rtdb_v9"></script>
+  <script src="./app.js?v=20261231_firebase_rtdb_v10"></script>
 </body>
 </html>

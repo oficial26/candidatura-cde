@@ -413,8 +413,9 @@ app.post('/api/parties', async (req: Request, res: Response) => {
 
 // 1.3 Get & Update Court Credentials (Synced across devices via Firebase RTDB)
 app.get('/api/court-credentials', async (req: Request, res: Response) => {
+  const forceFresh = req.query.fresh === '1' || req.query.fresh === 'true';
   try {
-    const creds = await getFirebaseCourtCredentials();
+    const creds = await getFirebaseCourtCredentials(forceFresh);
     return res.json({ credentials: creds });
   } catch (err: any) {
     const msg = String(err?.message || err);

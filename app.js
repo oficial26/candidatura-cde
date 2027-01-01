@@ -4465,14 +4465,41 @@ function normalizeCredString(str) {
     .toLowerCase();
 }
 
+function escapeHtmlAttr(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function getCourtRoleRank(court) {
+  if (!court) return 9;
+  if (court.id === 'tse' || court.role === 'tse') return 0;
+  if (court.role === 'tre_estadual') return 1;
+  if (court.role === 'tre_municipal') return 2;
+  return 3;
+}
+
+function sortCourtCredentials(list) {
+  if (!Array.isArray(list)) return [];
+  return list.sort((a, b) => {
+    const rDiff = getCourtRoleRank(a) - getCourtRoleRank(b);
+    if (rDiff !== 0) return rDiff;
+    return String(a?.id || '').localeCompare(String(b?.id || ''));
+  });
+}
+
 // Sincronização de credenciais de tribunais com Firebase Realtime Database
-async function fetchCloudCourtCredentials() {
+async function fetchCloudCourtCredentials(forceFresh = false) {
   let cloudCreds = null;
   let apiFailedWith401 = false;
 
   if (!useDirectRtdbFallback) {
     try {
-      const res = await fetch('/api/court-credentials');
+      const apiUrl = forceFresh ? '/api/court-credentials?fresh=1' : '/api/court-credentials';
+      const res = await fetch(apiUrl);
       if (res.ok && isJsonContentType(res)) {
         const data = await res.json();
         if (data && Array.isArray(data.credentials)) {
@@ -4639,6 +4666,7 @@ function mergeActiveCourtCredentials(incomingList) {
       activeCourtCredentials.push(incoming);
     }
   });
+  sortCourtCredentials(activeCourtCredentials);
 }
 
 async function handleLoginSubmit(e) {
@@ -4696,33 +4724,74 @@ async function handleLoginSubmit(e) {
     const realNormSym = realNoAcc.replace(/[@#]/g, '#').replace(/!+$/, '');
     if (pNormSym === realNormSym) return true;
 
-    // 5. Permutações de nomes canônicos do tribunal
-    const courtClean = cleanToken(court.name ? court.name.replace(/^tre\s+/i, '') : court.id);
-    const standardPermutations = [
-      `tre#${courtClean}2026!`,
-      `tre#${courtClean}2026`,
-      `tre@${courtClean}2026!`,
-      `tre@${courtClean}2026`
-    ];
-    if (standardPermutations.includes(pNormSym + '!') || standardPermutations.includes(pNormSym)) {
-      if (realNormSym.includes(courtClean) || realNormSym.includes('2026')) {
-        return true;
+    // 5. Permutações/chaves antigas padrão (SOMENTE se a credencial ainda NÃO foi alterada pelo TSE)
+    if (!court.updatedAt) {
+      const courtClean = cleanToken(court.name ? court.name.replace(/^tre\s+/i, '') : court.id);
+      const standardPermutations = [
+        `tre#${courtClean}2026!`,
+        `tre#${courtClean}2026`,
+        `tre@${courtClean}2026!`,
+        `tre@${courtClean}2026`
+      ];
+      if (standardPermutations.includes(pNormSym + '!') || standardPermutations.includes(pNormSym)) {
+        if (realNormSym.includes(courtClean) || realNormSym.includes('2026')) {
+          return true;
+        }
       }
-    }
 
-    // 6. Chaves específicas registradas para os tribunais
-    if (court.id === 'tre_brookhaven' && (p === 'TRE#BRK!FA7#Sz' || p === 'TRE#Brookhaven2026!')) return true;
-    if (court.id === 'tre_cidadeeleitoral' && (p === 'TRE#2026!YmcECe' || p === 'TRE#CidadeEleitoral2026!')) return true;
-    if (court.id === 'tre_catarinia' && (p === 'TRE@CAT.26#RFBo' || pNoAcc === 'tre#catarinia2026!' || p === 'TRE#Catarinía2026!')) return true;
-    if (court.id === 'tre_floremix' && (pNoAcc === 'tre#floremix2026!' || p === 'TRE#Florêmix2026!')) return true;
-    if (court.id === 'tre_florapolis' && (pNoAcc === 'tre#florapolis2026!' || p === 'TRE#Florápolis2026!')) return true;
-    if (court.id === 'tre_napolis' && (pNoAcc === 'tre#napolis2026!' || p === 'TRE#Nápolis2026!')) return true;
+      if (court.id === 'tre_brookhaven' && (p === 'TRE#BRK!FA7#Sz' || p === 'TRE#Brookhaven2026!')) return true;
+      if (court.id === 'tre_cidadeeleitoral' && (p === 'TRE#2026!YmcECe' || p === 'TRE#CidadeEleitoral2026!')) return true;
+      if (court.id === 'tre_catarinia' && (p === 'TRE@CAT.26#RFBo' || pNoAcc === 'tre#catarinia2026!' || p === 'TRE#Catarinía2026!')) return true;
+      if (court.id === 'tre_floremix' && (pNoAcc === 'tre#floremix2026!' || p === 'TRE#Florêmix2026!')) return true;
+      if (court.id === 'tre_florapolis' && (pNoAcc === 'tre#florapolis2026!' || p === 'TRE#Florápolis2026!')) return true;
+      if (court.id === 'tre_napolis' && (pNoAcc === 'tre#napolis2026!' || p === 'TRE#Nápolis2026!')) return true;
+    }
 
     return false;
   }
 
-  function evaluateMatch(courtList) {
+  function scoreCourtMatch(acc, rawUser, normUser, cleanUser) {
+    const accId = (acc.id || '').toLowerCase();
+    const accLogin = (acc.login || '').trim();
+    const accName = (acc.name || '').trim();
+    const accNameNoPrefix = accName.replace(/^tre\s+/i, '').trim();
+    const accCity = (acc.city || '').trim();
+    const accState = (acc.state || '').trim();
+    const isTse = acc.id === 'tse' || acc.role === 'tse';
+    const isState = acc.role === 'tre_estadual';
+    const roleBonus = isTse ? 30 : (isState ? 20 : 10);
+
+    // 1. Correspondência exata de ID ou login oficial
+    if (accId === normUser || (cleanUser && cleanToken(accId) === cleanUser)) return 1000 + roleBonus;
+    if (accLogin === rawUser || normalizeCredString(accLogin) === normUser || (cleanUser && cleanToken(accLogin) === cleanUser)) return 950 + roleBonus;
+
+    // 2. Correspondência exata por apelidos oficiais
+    if (Array.isArray(acc.aliases) && acc.aliases.some(al =>
+      al === rawUser || normalizeCredString(al) === normUser || (cleanUser && cleanToken(al) === cleanUser)
+    )) {
+      return 850 + roleBonus;
+    }
+
+    // 3. Correspondência exata por nome, estado (prioriza TRE Estadual) ou cidade (TRE Municipal)
+    if (cleanUser && (cleanToken(accName) === cleanUser || cleanToken(accNameNoPrefix) === cleanUser)) return 750 + roleBonus;
+    if (accState && accState !== 'ALL' && cleanUser && cleanToken(accState) === cleanUser) {
+      return (isState ? 720 : 500) + roleBonus;
+    }
+    if (accCity && accCity !== 'ALL' && cleanUser && cleanToken(accCity) === cleanUser) return 700 + roleBonus;
+
+    // 4. Correspondência parcial (mínimo 4 caracteres para evitar colisões com "tre")
+    if (cleanUser && cleanUser.length >= 4) {
+      if (cleanToken(accName).includes(cleanUser) || cleanToken(accId).includes(cleanUser)) return 300 + roleBonus;
+      if (accCity && accCity !== 'ALL' && cleanToken(accCity).includes(cleanUser)) return 250 + roleBonus;
+    }
+
+    return 0;
+  }
+
+  function evaluateMatch(courtListRaw) {
+    const courtList = sortCourtCredentials([...(courtListRaw || [])]);
     const isMaster = isMasterCred(passInput);
+    const isFed = isFederalElection();
     const tseAcc = courtList.find(c => c.id === 'tse' || c.role === 'tse') || DEFAULT_COURT_CREDENTIALS[0];
 
     // Tier 1: Tribunal selecionado explicitamente no menu suspenso
@@ -4730,68 +4799,71 @@ async function handleLoginSubmit(e) {
       const candidate = courtList.find(c => c.id === selectedCourtId);
       if (candidate) {
         if (testCourtPassword(candidate, passInput) || isMaster) {
-          return candidate;
+          return { court: candidate, reason: 'ok' };
         }
-        // Se selecionou este tribunal específico e a senha não confere, rejeita estritamente
-        return null;
+        return { court: null, reason: 'invalid' };
       }
     }
 
-    // Tier 2: Identificação pelo campo de usuário / identificador digitado
+    // Tier 2: Identificação ranqueada pelo campo de usuário / identificador digitado
     if (loginInput) {
       const normUser = normalizeCredString(loginInput);
       const cleanUser = cleanToken(loginInput);
+      const isGenericTreQuery = cleanUser === 'tre' || cleanUser === 'tribunal' || cleanUser === 'regional';
 
-      const candByUser = courtList.find(acc => {
-        const accId = (acc.id || '').toLowerCase();
-        const accLogin = (acc.login || '').trim();
-        const accName = (acc.name || '').trim();
-        const accCity = (acc.city || '').trim();
-        const accState = (acc.state || '').trim();
+      if (!isGenericTreQuery) {
+        const ranked = courtList
+          .map(acc => ({ acc, score: scoreCourtMatch(acc, loginInput, normUser, cleanUser) }))
+          .filter(x => x.score > 0)
+          .sort((a, b) => b.score - a.score);
 
-        if (accId === normUser || cleanToken(accId) === cleanUser) return true;
-        if (accLogin === loginInput || cleanToken(accLogin) === cleanUser || normalizeCredString(accLogin) === normUser) return true;
-        if (cleanToken(accName) === cleanUser || cleanToken(accName).includes(cleanUser)) return true;
-        if (accCity && (cleanToken(accCity) === cleanUser || cleanToken(accCity).includes(cleanUser))) return true;
-        if (accState && cleanToken(accState) === cleanUser) return true;
-        if (acc.aliases && acc.aliases.some(al => al === loginInput || cleanToken(al) === cleanUser || normalizeCredString(al) === normUser)) return true;
-        return false;
-      });
-
-      if (candByUser) {
-        if (testCourtPassword(candByUser, passInput) || isMaster) {
-          return candByUser;
+        if (ranked.length > 0) {
+          const passwordMatches = ranked.filter(x => testCourtPassword(x.acc, passInput));
+          if (passwordMatches.length > 0) {
+            // Prefere instância ativa (TSE ou TRE Estadual) durante pleito federal
+            const activeMatch = isFed
+              ? passwordMatches.find(x => x.acc.role !== 'tre_municipal')
+              : null;
+            return { court: (activeMatch || passwordMatches[0]).acc, reason: 'ok' };
+          }
+          if (isMaster) {
+            return { court: ranked[0].acc, reason: 'ok' };
+          }
+          // Se o identificador apontou para tribunal(is) específico(s) e a senha não confere com nenhum
+          return { court: null, reason: 'invalid' };
         }
-        // Se informou o usuário deste tribunal e errou a senha, rejeita estritamente
-        return null;
       }
     }
 
-    // Tier 3: Identificação direta da senha única de um TRE cadastrado (quando em seleção automática e sem usuário)
+    // Tier 3: Senha Mestra ou oficial do TSE (quando em modo automático ou sem usuário específico)
+    if (isMaster || testCourtPassword(tseAcc, passInput)) {
+      return { court: tseAcc, reason: 'ok' };
+    }
+
+    // Tier 4: Identificação direta pela senha única de um TRE cadastrado (auto / manual / genérico "tre")
     const matchingCourts = courtList.filter(c => c.id !== 'tse' && testCourtPassword(c, passInput));
     if (matchingCourts.length === 1) {
-      return matchingCourts[0];
+      return { court: matchingCourts[0], reason: 'ok' };
+    }
+    if (matchingCourts.length > 1) {
+      if (isFed) {
+        const activeMatches = matchingCourts.filter(c => c.role !== 'tre_municipal');
+        if (activeMatches.length === 1) {
+          return { court: activeMatches[0], reason: 'ok' };
+        }
+      }
+      return { court: null, reason: 'ambiguous' };
     }
 
-    // Tier 4: Senha Mestra do TSE
-    if (isMaster) {
-      return tseAcc;
-    }
-
-    // Tier 5: Senha oficial do TSE
-    if (testCourtPassword(tseAcc, passInput)) {
-      return tseAcc;
-    }
-
-    return null;
+    return { court: null, reason: 'invalid' };
   }
 
-  let matched = evaluateMatch(activeCourtCredentials);
+  let result = evaluateMatch(activeCourtCredentials);
 
-  // Fallback em tempo real: se não encontrou, busca as credenciais mais recentes na nuvem e retesta
-  if (!matched) {
-    await fetchCloudCourtCredentials();
-    matched = evaluateMatch(activeCourtCredentials);
+  // Fallback em tempo real: se não encontrou, busca as credenciais mais recentes na nuvem (sem cache) e retesta
+  if (!result.court && result.reason !== 'ambiguous') {
+    await fetchCloudCourtCredentials(true);
+    result = evaluateMatch(activeCourtCredentials);
   }
 
   if (submitBtn) {
@@ -4800,13 +4872,10 @@ async function handleLoginSubmit(e) {
     initIcons();
   }
 
+  const matched = result.court;
   if (matched) {
     if (matched.role === 'tre_municipal' && isFederalElection()) {
       showToast('error', 'Nas eleições federais, os TREs da cidade não funcionam. Somente os TREs Estaduais (que só registram candidatos do próprio estado) e o TSE Nacional possuem competência ativa.');
-      if (submitBtn) {
-        submitBtn.disabled = false;
-        submitBtn.innerHTML = originalBtnText;
-      }
       return false;
     }
     currentUser = {
@@ -4824,6 +4893,9 @@ async function handleLoginSubmit(e) {
     const instName = matched.role === 'tse' ? 'Tribunal Superior Eleitoral' : matched.name;
     showToast('success', `Autenticação confirmada! Bem-vindo ao painel do ${instName}.`);
     navigateTo('admin');
+    return false;
+  } else if (result.reason === 'ambiguous') {
+    showToast('warning', 'Mais de um tribunal possui essa senha. Selecione seu tribunal na lista acima e tente novamente.');
     return false;
   } else {
     showToast('error', 'Credenciais inválidas. Verifique o tribunal selecionado ou a chave de acesso.');
@@ -5224,7 +5296,7 @@ function renderAdminSecurityView() {
               <span class="text-[10px] text-slate-500 font-normal">Usado no Login</span>
             </label>
             <div class="relative">
-              <input type="text" id="cred-login-${court.id}" value="${court.login || ''}" class="w-full bg-brand-navy border border-brand-border rounded-xl px-3.5 py-2.5 text-xs text-white focus:border-brand-gold outline-none font-mono">
+              <input type="text" id="cred-login-${escapeHtmlAttr(court.id)}" value="${escapeHtmlAttr(court.login || '')}" class="w-full bg-brand-navy border border-brand-border rounded-xl px-3.5 py-2.5 text-xs text-white focus:border-brand-gold outline-none font-mono">
             </div>
           </div>
 
@@ -5234,7 +5306,7 @@ function renderAdminSecurityView() {
               <span class="text-[10px] text-slate-500 font-normal">Criptografia Ativa</span>
             </label>
             <div class="relative">
-              <input type="password" id="cred-pass-${court.id}" value="${currentPass || ''}" class="w-full bg-brand-navy border border-brand-border rounded-xl px-3.5 py-2.5 text-xs text-white focus:border-brand-gold outline-none font-mono pr-20">
+              <input type="password" id="cred-pass-${escapeHtmlAttr(court.id)}" value="${escapeHtmlAttr(currentPass || '')}" class="w-full bg-brand-navy border border-brand-border rounded-xl px-3.5 py-2.5 text-xs text-white focus:border-brand-gold outline-none font-mono pr-20">
               <div class="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
                 <button type="button" onclick="copyCourtCredential('${court.id}')" class="p-1 text-slate-400 hover:text-white transition" title="Copiar Login e Senha">
                   <i data-lucide="copy" class="w-4 h-4"></i>
@@ -5417,7 +5489,7 @@ async function saveAllCourtCredentials() {
 
 async function syncCredentialsWithCloud() {
   showToast('info', 'Sincronizando credenciais com o Firebase...');
-  const fetchRes = await fetchCloudCourtCredentials();
+  const fetchRes = await fetchCloudCourtCredentials(true);
   const isTse = currentUser && (currentUser.role === 'tse' || currentUser.state === 'ALL');
 
   // Se o TSE tiver alterações locais mais recentes ou a nuvem ainda estiver vazia, envia para o Firebase

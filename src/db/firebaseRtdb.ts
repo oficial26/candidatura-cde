@@ -190,8 +190,8 @@ function sanitizeCourtCredential(c: any): any | null {
   return clean;
 }
 
-export async function getFirebaseCourtCredentials(): Promise<any[]> {
-  if (courtCredentialsCache && Date.now() - courtCredentialsCache.ts < META_CACHE_TTL_MS) {
+export async function getFirebaseCourtCredentials(forceFresh = false): Promise<any[]> {
+  if (!forceFresh && courtCredentialsCache && Date.now() - courtCredentialsCache.ts < META_CACHE_TTL_MS) {
     return courtCredentialsCache.data;
   }
   const data = await rtdbRequest('courtCredentials', 'GET');
