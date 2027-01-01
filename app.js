@@ -283,6 +283,35 @@ async function rtdbGetHealth() {
   };
 }
 
+function sanitizeCourtCredentialForSync(c) {
+  if (!c || !c.id) return null;
+  const clean = { ...c };
+  delete clean.pass;
+  delete clean.password;
+  delete clean.senha;
+  delete clean.secret;
+  return clean;
+}
+
+async function rtdbGetCourtCredentials() {
+  const data = await rtdbFetchJson('courtCredentials', 'GET');
+  if (!data) return [];
+  return (Array.isArray(data) ? data : Object.values(data))
+    .map(sanitizeCourtCredentialForSync)
+    .filter(Boolean);
+}
+
+async function rtdbSaveCourtCredentials(credentials) {
+  const map = {};
+  (credentials || []).forEach(c => {
+    const clean = sanitizeCourtCredentialForSync(c);
+    if (!clean) return;
+    map[rtdbSanitizeKey(String(clean.id))] = clean;
+  });
+  await rtdbFetchJson('courtCredentials', 'PUT', map);
+  return Object.keys(map).length;
+}
+
 // ========================================================
 // SISTEMA CRIPTOGRÁFICO DE CREDENCIAIS ELEITORAIS (TSE & TREs)
 // ========================================================
@@ -4436,21 +4465,105 @@ function normalizeCredString(str) {
     .toLowerCase();
 }
 
-// Sincronização direta de credenciais
+// Sincronização de credenciais de tribunais com Firebase Realtime Database
 async function fetchCloudCourtCredentials() {
+  let cloudCreds = null;
+  let apiFailedWith401 = false;
+
+  if (!useDirectRtdbFallback) {
+    try {
+      const res = await fetch('/api/court-credentials');
+      if (res.ok && isJsonContentType(res)) {
+        const data = await res.json();
+        if (data && Array.isArray(data.credentials)) {
+          cloudCreds = data.credentials;
+        }
+      } else if (res.status === 401) {
+        apiFailedWith401 = true;
+      } else {
+        shouldFallbackToDirectRtdb(res);
+      }
+    } catch (err) {
+      console.warn('[Firebase RTDB] Erro em /api/court-credentials; tentando direto:', err);
+    }
+  }
+
+  if (cloudCreds === null && !apiFailedWith401) {
+    try {
+      cloudCreds = await rtdbGetCourtCredentials();
+    } catch (rtdbErr) {
+      console.warn('[Firebase RTDB] Credenciais na nuvem indisponíveis:', rtdbErr?.message || rtdbErr);
+    }
+  }
+
+  if (Array.isArray(cloudCreds) && cloudCreds.length > 0) {
+    mergeActiveCourtCredentials(cloudCreds);
+    try {
+      localStorage.setItem('brookasil_court_credentials', JSON.stringify(activeCourtCredentials));
+    } catch (e) {}
+    return { ok: true, count: cloudCreds.length, source: 'firebase', credentials: cloudCreds };
+  }
+
+  // Se nuvem está vazia ou sem regra ainda, preserva cache local
   try {
     const cached = localStorage.getItem('brookasil_court_credentials');
     if (cached) {
       const parsed = JSON.parse(cached);
       if (Array.isArray(parsed) && parsed.length > 0) {
         mergeActiveCourtCredentials(parsed);
-        return true;
       }
     }
   } catch (err) {
     console.warn('Erro ao carregar credenciais locais:', err);
   }
-  return false;
+
+  return { ok: cloudCreds !== null, count: Array.isArray(cloudCreds) ? cloudCreds.length : 0, source: apiFailedWith401 ? 'rule_missing' : 'local', credentials: [] };
+}
+
+async function syncCourtCredentialsToCloud(credentials) {
+  const sanitized = (credentials || []).map(sanitizeCourtCredentialForSync).filter(Boolean);
+  if (sanitized.length === 0) {
+    return { ok: false, error: 'Nenhuma credencial válida para sincronizar.' };
+  }
+  if (!useDirectRtdbFallback) {
+    try {
+      const res = await fetch('/api/court-credentials', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-role': 'tse',
+          'x-admin-user': String(currentUser?.login || 'tse')
+        },
+        body: JSON.stringify({
+          credentials: sanitized,
+          adminRole: 'tse',
+          adminUser: String(currentUser?.login || 'tse')
+        })
+      });
+      if (res.ok && isJsonContentType(res)) {
+        const data = await res.json().catch(() => ({}));
+        return { ok: true, count: data.count || sanitized.length };
+      }
+      if (!shouldFallbackToDirectRtdb(res)) {
+        const errorMsg = await extractResponseError(res, 'Falha ao sincronizar credenciais');
+        return { ok: false, status: res.status, error: errorMsg };
+      }
+    } catch (err) {
+      console.warn('[Firebase RTDB] Erro em POST /api/court-credentials; tentando direto:', err);
+    }
+  }
+  try {
+    const count = await rtdbSaveCourtCredentials(sanitized);
+    return { ok: true, count };
+  } catch (rtdbErr) {
+    const msg = String(rtdbErr?.message || rtdbErr);
+    return {
+      ok: false,
+      error: msg.includes('(401)') || msg.includes('(403)')
+        ? 'Adicione a regra "courtCredentials" no Firebase Realtime Database para permitir sincronizar entre aparelhos.'
+        : msg
+    };
+  }
 }
 
 // Identificador universal de senhas e acessos mestres (TSE / Presidência Plenária)
@@ -4502,20 +4615,26 @@ function initCourtCredentialsListener() {
     }
   } catch (e) {}
 
-  // 2. Sincroniza estado
+  // 2. Sincroniza do Firebase Realtime Database
   fetchCloudCourtCredentials();
 }
 
 function mergeActiveCourtCredentials(incomingList) {
   if (!Array.isArray(incomingList)) return;
-  incomingList.forEach(incoming => {
+  incomingList.forEach(rawIncoming => {
+    const incoming = sanitizeCourtCredentialForSync(rawIncoming);
     if (!incoming || !incoming.id) return;
     const idx = activeCourtCredentials.findIndex(c => c.id === incoming.id);
     if (idx !== -1) {
-      activeCourtCredentials[idx] = {
-        ...activeCourtCredentials[idx],
-        ...incoming
-      };
+      const existing = activeCourtCredentials[idx];
+      const existingTs = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
+      const incomingTs = incoming.updatedAt ? new Date(incoming.updatedAt).getTime() : 0;
+      if (incomingTs >= existingTs || (!existing.updatedAt && incoming.updatedAt)) {
+        activeCourtCredentials[idx] = {
+          ...existing,
+          ...incoming
+        };
+      }
     } else {
       activeCourtCredentials.push(incoming);
     }
@@ -5218,7 +5337,10 @@ async function saveCourtCredential(courtId) {
     localStorage.setItem('brookasil_court_credentials', JSON.stringify(activeCourtCredentials));
   } catch (e) {}
 
-  // 2. Registro no Livro de Auditoria Eleitoral
+  // 2. Sincronização com o Firebase Realtime Database (todos os dispositivos)
+  const syncRes = await syncCourtCredentialsToCloud(activeCourtCredentials);
+
+  // 3. Registro no Livro de Auditoria Eleitoral
   saveAuditLog({
     action: 'CREDENTIAL_UPDATE',
     courtId: court.id,
@@ -5231,7 +5353,11 @@ async function saveCourtCredential(courtId) {
     reason: `Alteração de credenciais do ${court.name} autorizada pelo TSE`
   });
 
-  showToast('success', `Credenciais do ${court.name} atualizadas com sucesso!`);
+  if (syncRes.ok) {
+    showToast('success', `Credenciais do ${court.name} atualizadas e sincronizadas no Firebase para todos os dispositivos!`);
+  } else {
+    showToast('warning', `Salvo apenas neste aparelho. ${syncRes.error || 'Falha ao sincronizar com o Firebase.'}`);
+  }
   renderAdminSecurityView();
 }
 
@@ -5266,6 +5392,8 @@ async function saveAllCourtCredentials() {
       localStorage.setItem('brookasil_court_credentials', JSON.stringify(activeCourtCredentials));
     } catch (e) {}
 
+    const syncRes = await syncCourtCredentialsToCloud(activeCourtCredentials);
+
     saveAuditLog({
       action: 'CREDENTIAL_UPDATE',
       courtName: 'Múltiplos Tribunais',
@@ -5276,7 +5404,11 @@ async function saveAllCourtCredentials() {
       reason: `Atualização em lote de ${changedCount} credenciais de tribunais pelo TSE`
     });
 
-    showToast('success', `${changedCount} tribunais atualizados no cofre com sucesso!`);
+    if (syncRes.ok) {
+      showToast('success', `${changedCount} tribunais atualizados e sincronizados no Firebase para todos os dispositivos!`);
+    } else {
+      showToast('warning', `${changedCount} tribunais salvos apenas neste aparelho. ${syncRes.error || 'Falha ao sincronizar com o Firebase.'}`);
+    }
     renderAdminSecurityView();
   } else {
     showToast('info', 'Nenhuma alteração detectada nas credenciais.');
@@ -5284,15 +5416,41 @@ async function saveAllCourtCredentials() {
 }
 
 async function syncCredentialsWithCloud() {
-  showToast('info', 'Sincronizando com o cofre da nuvem...');
-  const success = await fetchCloudCourtCredentials();
-  if (success) {
-    showToast('success', 'Credenciais sincronizadas com a nuvem com sucesso!');
+  showToast('info', 'Sincronizando credenciais com o Firebase...');
+  const fetchRes = await fetchCloudCourtCredentials();
+  const isTse = currentUser && (currentUser.role === 'tse' || currentUser.state === 'ALL');
+
+  // Se o TSE tiver alterações locais mais recentes ou a nuvem ainda estiver vazia, envia para o Firebase
+  if (isTse) {
+    const cloudMap = new Map((fetchRes.credentials || []).map(c => [String(c.id), c]));
+    const needsPush = activeCourtCredentials.some(localC => {
+      if (!localC || !localC.id) return false;
+      const cloudC = cloudMap.get(String(localC.id));
+      if (!cloudC) return true;
+      const lTs = localC.updatedAt ? new Date(localC.updatedAt).getTime() : 0;
+      const cTs = cloudC.updatedAt ? new Date(cloudC.updatedAt).getTime() : 0;
+      return lTs > cTs;
+    });
+    if (needsPush) {
+      const pushRes = await syncCourtCredentialsToCloud(activeCourtCredentials);
+      if (pushRes.ok) {
+        showToast('success', 'Credenciais enviadas e sincronizadas no Firebase para todos os dispositivos!');
+        if (isVaultUnlocked) renderAdminSecurityView();
+        return;
+      } else {
+        showToast('warning', pushRes.error || 'Falha ao enviar credenciais ao Firebase.');
+        return;
+      }
+    }
+  }
+
+  if (fetchRes.ok) {
+    showToast('success', 'Credenciais sincronizadas com o Firebase com sucesso!');
     if (isVaultUnlocked) {
       renderAdminSecurityView();
     }
   } else {
-    showToast('error', 'Falha ao sincronizar com o cofre da nuvem.');
+    showToast('warning', 'Adicione a regra "courtCredentials" no Firebase Realtime Database para sincronizar entre aparelhos.');
   }
 }
 

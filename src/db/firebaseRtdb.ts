@@ -78,6 +78,7 @@ function isSystemRecord(c: any): boolean {
 let candidatesCache: { data: any[]; ts: number } | null = null;
 let electionCache: { data: any | null; ts: number } | null = null;
 let partiesCache: { data: any[]; ts: number } | null = null;
+let courtCredentialsCache: { data: any[]; ts: number } | null = null;
 const CANDIDATES_CACHE_TTL_MS = 15000;
 const META_CACHE_TTL_MS = 15000;
 
@@ -174,6 +175,51 @@ export async function saveFirebaseParties(parties: any[]): Promise<boolean> {
   await rtdbRequest('parties', 'PUT', map);
   partiesCache = null;
   return true;
+}
+
+// ----------------------------------------------------
+// COURT CREDENTIALS (SYNCED ACROSS DEVICES, NO PLAINTEXT)
+// ----------------------------------------------------
+function sanitizeCourtCredential(c: any): any | null {
+  if (!c || !c.id) return null;
+  const clean: Record<string, any> = { ...c };
+  delete clean.pass;
+  delete clean.password;
+  delete clean.senha;
+  delete clean.secret;
+  return clean;
+}
+
+export async function getFirebaseCourtCredentials(): Promise<any[]> {
+  if (courtCredentialsCache && Date.now() - courtCredentialsCache.ts < META_CACHE_TTL_MS) {
+    return courtCredentialsCache.data;
+  }
+  const data = await rtdbRequest('courtCredentials', 'GET');
+  if (!data) {
+    courtCredentialsCache = { data: [], ts: Date.now() };
+    return [];
+  }
+  const list = (Array.isArray(data) ? data : Object.values(data))
+    .map(sanitizeCourtCredential)
+    .filter(Boolean);
+  courtCredentialsCache = { data: list, ts: Date.now() };
+  return list;
+}
+
+export async function saveFirebaseCourtCredentials(credentials: any[]): Promise<number> {
+  if (!Array.isArray(credentials)) return 0;
+  const map: Record<string, any> = {};
+  let count = 0;
+  credentials.forEach((c) => {
+    const clean = sanitizeCourtCredential(c);
+    if (!clean) return;
+    const key = sanitizeRtdbKey(String(clean.id));
+    map[key] = clean;
+    count++;
+  });
+  await rtdbRequest('courtCredentials', 'PUT', map);
+  courtCredentialsCache = { data: Object.values(map), ts: Date.now() };
+  return count;
 }
 
 // ----------------------------------------------------

@@ -40,6 +40,8 @@ import {
   saveFirebaseElection,
   getFirebaseParties,
   saveFirebaseParties,
+  getFirebaseCourtCredentials,
+  saveFirebaseCourtCredentials,
   saveFirebaseAuditLog,
   getFirebaseAuditLogs,
   testFirebaseHealth,
@@ -406,6 +408,55 @@ app.post('/api/parties', async (req: Request, res: Response) => {
     res.json({ success: true, count: db.parties.length, message: 'Partidos salvos e sincronizados com Firebase Realtime Database.' });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Erro ao salvar partidos' });
+  }
+});
+
+// 1.3 Get & Update Court Credentials (Synced across devices via Firebase RTDB)
+app.get('/api/court-credentials', async (req: Request, res: Response) => {
+  try {
+    const creds = await getFirebaseCourtCredentials();
+    return res.json({ credentials: creds });
+  } catch (err: any) {
+    const msg = String(err?.message || err);
+    if (msg.includes('(401)') || msg.includes('(403)')) {
+      return res.status(401).json({
+        error: 'Permissão negada no Firebase RTDB para /courtCredentials. Adicione essa regra no Realtime Database.',
+        needsRule: true,
+        credentials: []
+      });
+    }
+    console.warn('[Firebase RTDB] Erro ao buscar credenciais:', msg);
+    return res.status(500).json({ error: msg, credentials: [] });
+  }
+});
+
+app.post('/api/court-credentials', async (req: Request, res: Response) => {
+  try {
+    if (!checkIsTseAuthorized(req)) {
+      return res.status(403).json({
+        error: 'Acesso restrito ao Tribunal Superior Eleitoral (TSE) para sincronizar credenciais.'
+      });
+    }
+    const incoming = req.body?.credentials || req.body;
+    if (!Array.isArray(incoming)) {
+      return res.status(400).json({ error: 'Formato inválido. Esperado array de credenciais.' });
+    }
+    const count = await saveFirebaseCourtCredentials(incoming);
+    return res.json({
+      success: true,
+      count,
+      message: 'Credenciais dos tribunais sincronizadas com o Firebase Realtime Database.'
+    });
+  } catch (err: any) {
+    const msg = String(err?.message || err);
+    console.error('[Server] Erro ao salvar credenciais no Firebase RTDB:', msg);
+    const status = msg.includes('(401)') || msg.includes('(403)') ? 401 : 500;
+    return res.status(status).json({
+      error: status === 401
+        ? 'Permissão negada no Firebase RTDB para /courtCredentials. Adicione a regra no Realtime Database.'
+        : msg,
+      needsRule: status === 401
+    });
   }
 });
 
